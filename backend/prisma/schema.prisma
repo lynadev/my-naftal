@@ -1,0 +1,265 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// الأدوار الأربعة المحددة في دفتر الشروط
+enum RoleName {
+  CHEF_COMMERCIAL
+  AGENT_STATION
+  CHEF_EQUIPEMENT
+  ADMINISTRATEUR
+}
+
+// حالات التقييم العام للمحطة
+enum StationLevel {
+  SATISFAISANT
+  A_AMELIORER
+  CRITIQUE
+}
+
+// أنواع الإجابات في قائمة التفتيش
+enum ChecklistResponseType {
+  CONFORME_AMELIORER_URGENCE
+  REALISEE_NON_REALISEE
+  DISPONIBLE_NON_DISPONIBLE
+  ACTUALISEE_NON_ACTUALISEE
+}
+
+// حالات التبليغ عن المشاكل (8 حالات)
+enum ProblemStatus {
+  NOUVEAU
+  EN_ATTENTE_VERIFICATION
+  VALIDE
+  AFFECTE
+  EN_COURS_TRAITEMENT
+  RESOLU
+  CLOTURE
+  REJETE
+}
+
+enum Priority {
+  BASSE
+  MOYENNE
+  HAUTE
+  URGENTE
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        RoleName @unique
+  description String?
+  users       User[]
+}
+
+model User {
+  id            Int       @id @default(autoincrement())
+  matricule     String    @unique
+  firstName     String
+  lastName      String
+  email         String    @unique
+  passwordHash  String
+  phone         String?
+  isActive      Boolean   @default(true)
+  roleId        Int
+  role          Role      @relation(fields: [roleId], references: [id])
+  
+  stationId     Int?
+  station       Station?  @relation(fields: [stationId], references: [id])
+
+  inspections        Inspection[]
+  reportedFindings   Finding[]      @relation("ReportedBy")
+  assignments        Assignment[]   @relation("AssignedTo")
+  assignedByMe       Assignment[]   @relation("AssignedBy")
+  interventions      Intervention[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Station {
+  id          Int          @id @default(autoincrement())
+  code        String       @unique
+  name        String
+  wilaya      String
+  address     String
+  phone       String?
+  isActive    Boolean      @default(true)
+  
+  users       User[]
+  inspections Inspection[]
+  findings    Finding[]
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Department {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique
+  description String?
+  findings    Finding[]
+  assignments Assignment[]
+}
+
+model ChecklistItem {
+  id           Int                   @id @default(autoincrement())
+  sectionCode  String
+  sectionTitle String
+  label        String
+  responseType ChecklistResponseType @default(CONFORME_AMELIORER_URGENCE)
+  orderIndex   Int
+
+  results      InspectionResult[]
+}
+
+model Inspection {
+  id                   Int                @id @default(autoincrement())
+  reference            String             @unique
+  stationId            Int
+  station              Station            @relation(fields: [stationId], references: [id])
+  inspectorId          Int
+  inspector            User               @relation(fields: [inspectorId], references: [id])
+  inspectionDate       DateTime           @default(now())
+  status               String             @default("BROUILLON")
+  globalLevel          StationLevel?
+  immediateActionsReq  Boolean            @default(false)
+  immediateActionsDesc String?
+  sectionObservations  Json?
+  signatureData        String?
+
+  results              InspectionResult[]
+  report               Report?
+  attachments          Attachment[]
+
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model InspectionResult {
+  id                 Int           @id @default(autoincrement())
+  inspectionId       Int
+  inspection         Inspection    @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  checklistItemId    Int
+  checklistItem      ChecklistItem @relation(fields: [checklistItemId], references: [id])
+  
+  statusValue        String
+  detailedDesc       String?
+  comment            String?
+  isAnomaly          Boolean       @default(false)
+  recommendedActions String?
+  attachments        Attachment[]
+}
+
+model Report {
+  id           Int        @id @default(autoincrement())
+  reportNumber String     @unique
+  inspectionId Int        @unique
+  inspection   Inspection @relation(fields: [inspectionId], references: [id])
+  pdfPath      String?
+  isArchived   Boolean    @default(false)
+  version      Int        @default(1)
+  generatedAt  DateTime   @default(now())
+}
+
+model Finding {
+  id              Int           @id @default(autoincrement())
+  reference       String        @unique
+  stationId       Int
+  station         Station       @relation(fields: [stationId], references: [id])
+  reporterId      Int
+  reporter        User          @relation("ReportedBy", fields: [reporterId], references: [id])
+  departmentId    Int
+  department      Department    @relation(fields: [departmentId], references: [id])
+  
+  title           String
+  description     String
+  priority        Priority      @default(MOYENNE)
+  status          ProblemStatus @default(NOUVEAU)
+  rejectionReason String?
+  reportedDate    DateTime      @default(now())
+
+  assignments     Assignment[]
+  interventions   Intervention[]
+  attachments     Attachment[]
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model Assignment {
+  id           Int         @id @default(autoincrement())
+  findingId    Int
+  finding      Finding     @relation(fields: [findingId], references: [id])
+  assignedToId Int
+  assignedTo   User        @relation("AssignedTo", fields: [assignedToId], references: [id])
+  assignedById Int
+  assignedBy   User        @relation("AssignedBy", fields: [assignedById], references: [id])
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  notes        String?
+  assignedAt   DateTime    @default(now())
+}
+
+model Intervention {
+  id               Int          @id @default(autoincrement())
+  findingId        Int
+  finding          Finding      @relation(fields: [findingId], references: [id])
+  technicianId     Int
+  technician       User         @relation(fields: [technicianId], references: [id])
+  
+  analysis         String
+  actionsTaken     String
+  technicalComment String?
+  isResolved       Boolean      @default(false)
+  interventionDate DateTime     @default(now())
+
+  attachments      Attachment[]
+}
+
+model Attachment {
+  id                 Int               @id @default(autoincrement())
+  fileName           String
+  fileUrl            String
+  fileType           String
+  stage              String            @default("CONSTAT")
+  
+  inspectionId       Int?
+  inspection         Inspection?       @relation(fields: [inspectionId], references: [id])
+  inspectionResultId Int?
+  inspectionResult   InspectionResult? @relation(fields: [inspectionResultId], references: [id])
+  findingId          Int?
+  finding            Finding?          @relation(fields: [findingId], references: [id])
+  interventionId     Int?
+  intervention       Intervention?     @relation(fields: [interventionId], references: [id])
+
+  uploadedAt         DateTime          @default(now())
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  Int?
+  details   String?
+  createdAt DateTime @default(now())
+}
