@@ -448,7 +448,7 @@ export function App() {
   const [globalLevel, setGlobalLevel] = useState('SATISFAISANT');
   const [immediateActionsReq, setImmediateActionsReq] = useState(false);
   const [stationStateSummary, setStationStateSummary] = useState('');
-  const [sectionObs, setSectionObs] = useState<Record<string, string>>({});
+  const [sectionObs] = useState<Record<string, string>>({});
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
   const [itemAnswers, setItemAnswers] = useState<
     Record<number, { statusValue: string; detailedDesc: string; isAnomaly: boolean }>
