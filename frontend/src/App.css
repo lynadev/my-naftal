@@ -726,6 +726,12 @@ th { background: #f8fafc; color: var(--naftal-blue); font-weight: 700; font-size
   table { page-break-inside: auto; }
   tr { page-break-inside: avoid; page-break-after: auto; }
 }
-.sidebar {
+aside {
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
   overflow-y: auto !important;
+  overflow-x: hidden !important;
 }
