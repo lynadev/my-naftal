@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import './App.css';
 
-
 const API_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : 'http://localhost:5000/api';
 
 type Lang = 'fr' | 'ar';
@@ -936,7 +935,17 @@ export function App() {
 
   return (
     <div className="app-layout">
-      <aside className="sidebar no-print">
+      <aside
+        className="sidebar no-print"
+        style={{
+          position: 'fixed',
+          top: 0,
+          bottom: 0,
+          height: '100vh',
+          maxHeight: '100vh',
+          overflowY: 'scroll',
+        }}
+      >
         <div>
           <div className="sidebar-brand">
             <NaftalOfficialLogo width={84} height={42} />
@@ -1167,7 +1176,11 @@ export function App() {
         <main className="content-area">
           {user.role !== 'AGENT_STATION' && (
             <div className="kpi-grid no-print">
-              <div className="kpi-card">
+              <div
+                className="kpi-card"
+                onClick={() => setActiveTab('stations')}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="kpi-info">
                   <span>{t.kpiStations}</span>
                   <h3>{stats.totalStations}</h3>
@@ -1177,7 +1190,11 @@ export function App() {
                 </div>
               </div>
 
-              <div className="kpi-card">
+              <div
+                className="kpi-card"
+                onClick={() => setActiveTab('inspections')}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="kpi-info">
                   <span>{t.kpiDocs}</span>
                   <h3>{stats.totalInspections}</h3>
@@ -1187,7 +1204,11 @@ export function App() {
                 </div>
               </div>
 
-              <div className="kpi-card">
+              <div
+                className="kpi-card"
+                onClick={() => setActiveTab('findings')}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="kpi-info">
                   <span>{t.kpiAlerts}</span>
                   <h3>
@@ -1200,7 +1221,11 @@ export function App() {
                 </div>
               </div>
 
-              <div className="kpi-card">
+              <div
+                className="kpi-card"
+                onClick={() => setActiveTab('findings')}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="kpi-info">
                   <span>{t.kpiResolution}</span>
                   <h3>{resolutionRate}%</h3>
@@ -2168,7 +2193,7 @@ export function App() {
                   </tbody>
                 </table>
               </div>
-            </div> 
+            </div>
           )}
         </main>
       </div>
