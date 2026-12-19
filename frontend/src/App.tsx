@@ -33,6 +33,7 @@ import {
   ShieldAlert,
   TrendingUp,
   Activity,
+  History,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -51,7 +52,6 @@ import './App.css';
 
 const API_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : 'http://localhost:5000/api';
 
-// Nouvelle image de fond corporate (moderne et professionnelle)
 const HERO_BG_URL =
   'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1920&q=80';
 
@@ -69,6 +69,15 @@ const normalizeRole = (r?: any, fallback: RoleType = 'ADMINISTRATIF'): RoleType 
   if (upper === 'AGENT_STATION' || upper === 'CHEF_STATION') return 'CHEF_STATION';
   return fallback;
 };
+
+interface AuditLog {
+  id: number;
+  date: string;
+  user: string;
+  role: RoleType;
+  action: string;
+  details: string;
+}
 
 interface InspectionItem {
   id: string;
@@ -119,7 +128,7 @@ interface InspectionReport {
   stationName: string;
   sector: string;
   inspectorName: string;
-  status: 'BROUILLON' | 'FINALISEE';
+  status: 'BROUILLON' | 'FINALISEE' | 'VALIDEE';
   globalScore: number;
   sectionScores: Record<string, number>;
   answers: Record<string, EvalStatus>;
@@ -165,6 +174,18 @@ interface NotificationItem {
   message: string;
   type: 'COULAGE' | 'SIGNALEMENT' | 'INSPECTION' | 'STATION';
   isRead: boolean;
+}
+
+interface UserAccount {
+  id: number;
+  matricule: string;
+  name: string;
+  email: string;
+  password?: string;
+  role: RoleType;
+  sector?: string;
+  stationCode?: string;
+  isActive: boolean;
 }
 
 const INITIAL_TIZI_STATIONS: Station[] = [
@@ -494,6 +515,7 @@ export function App() {
     lastName: string;
     email: string;
     role: RoleType;
+    sector?: string;
     stationCode?: string;
   } | null>(() => {
     const s = localStorage.getItem('naftal_user');
@@ -508,7 +530,6 @@ export function App() {
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPass, setLoginPass] = useState('');
-  const [loginRole, setLoginRole] = useState<RoleType>('ADMINISTRATIF');
   const [showPass, setShowPass] = useState(false);
   const [loginError, setLoginError] = useState('');
 
@@ -518,6 +539,10 @@ export function App() {
   const [showAvgModal, setShowAvgModal] = useState(false);
   const [filterYear, setFilterYear] = useState<string>('ALL');
   const [filterMonth, setFilterMonth] = useState<string>('ALL');
+
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_audit_logs_v1') || '[]')
+  );
 
   const [stations, setStations] = useState<Station[]>(() => {
     const s = localStorage.getItem('naftal_stations_v2');
@@ -538,17 +563,15 @@ export function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
     JSON.parse(localStorage.getItem('naftal_notifications_v2') || '[]')
   );
-  const [usersList, setUsersList] = useState<
-    Array<{ id: number; matricule: string; name: string; email: string; role: RoleType; isActive: boolean }>
-  >(() => {
-    const s = localStorage.getItem('naftal_users_v2');
+  const [usersList, setUsersList] = useState<UserAccount[]>(() => {
+    const s = localStorage.getItem('naftal_users_v3');
     return s
       ? JSON.parse(s)
       : [
-          { id: 1, matricule: 'ADM-001', name: 'Administratif NAFTAL', email: 'admin@naftal.dz', role: 'ADMINISTRATIF', isActive: true },
-          { id: 2, matricule: 'SEC-015', name: 'Chef Secteur Tizi-Ouzou', email: 'secteur@naftal.dz', role: 'CHEF_SECTEUR', isActive: true },
-          { id: 3, matricule: 'COM-102', name: 'Chef Commercial', email: 'commercial@naftal.dz', role: 'CHEF_COMMERCIAL', isActive: true },
-          { id: 4, matricule: 'STN-1501', name: 'Chef Station Draa el Mizan 1', email: 'station1501@naftal.dz', role: 'CHEF_STATION', isActive: true },
+          { id: 1, matricule: 'ADM-001', name: 'Administratif NAFTAL', email: 'admin@naftal.dz', password: 'admin', role: 'ADMINISTRATIF', isActive: true },
+          { id: 2, matricule: 'SEC-015', name: 'Chef Secteur Tizi-Ouzou', email: 'secteur@naftal.dz', password: '123', role: 'CHEF_SECTEUR', sector: 'Tizi-Ouzou', isActive: true },
+          { id: 3, matricule: 'COM-102', name: 'Chef Commercial', email: 'commercial@naftal.dz', password: '123', role: 'CHEF_COMMERCIAL', sector: 'Tizi-Ouzou', isActive: true },
+          { id: 4, matricule: 'STN-1501', name: 'Chef Station Draa el Mizan 1', email: 'station1501@naftal.dz', password: '123', role: 'CHEF_STATION', stationCode: 'GDR 1501', isActive: true },
         ];
   });
 
@@ -581,53 +604,92 @@ export function App() {
   const [intStartDate, setIntStartDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [intEndDate, setIntEndDate] = useState('');
 
+  const logAction = (
+    action: string,
+    details: string,
+    customUser?: { firstName: string; lastName: string; role: RoleType }
+  ) => {
+    const actor = customUser || currentUser;
+    const entry: AuditLog = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      date: new Date().toLocaleString('fr-FR'),
+      user: actor ? `${actor.firstName} ${actor.lastName}` : 'Système',
+      role: actor ? normalizeRole(actor.role) : 'ADMINISTRATIF',
+      action,
+      details,
+    };
+    setAuditLogs((prev) => [entry, ...prev]);
+  };
+
   useEffect(() => {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = lang;
     localStorage.setItem('naftal_lang', lang);
   }, [lang]);
 
+  useEffect(() => { localStorage.setItem('naftal_audit_logs_v1', JSON.stringify(auditLogs)); }, [auditLogs]);
   useEffect(() => { localStorage.setItem('naftal_stations_v2', JSON.stringify(stations)); }, [stations]);
   useEffect(() => { localStorage.setItem('naftal_reports_v2', JSON.stringify(reports)); }, [reports]);
   useEffect(() => { localStorage.setItem('naftal_anomalies_v2', JSON.stringify(anomalies)); }, [anomalies]);
   useEffect(() => { localStorage.setItem('naftal_signalements_v2', JSON.stringify(signalements)); }, [signalements]);
   useEffect(() => { localStorage.setItem('naftal_interventions_v2', JSON.stringify(interventions)); }, [interventions]);
   useEffect(() => { localStorage.setItem('naftal_notifications_v2', JSON.stringify(notifications)); }, [notifications]);
-  useEffect(() => { localStorage.setItem('naftal_users_v2', JSON.stringify(usersList)); }, [usersList]);
+  useEffect(() => { localStorage.setItem('naftal_users_v3', JSON.stringify(usersList)); }, [usersList]);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoginError('');
+
+    const matched = usersList.find(
+      (u) => u.email.toLowerCase() === loginEmail.trim().toLowerCase() && u.isActive
+    );
+
     try {
       const res = await axios.post(`${API_URL}/auth/login`, { identifier: loginEmail, password: loginPass });
       const rawUser = res.data.user;
-      const fixedRole = normalizeRole(rawUser?.role, loginRole);
-      const fixedUser = { ...rawUser, role: fixedRole };
+      const fixedRole = normalizeRole(rawUser?.role, matched?.role || 'CHEF_STATION');
+      const fixedUser = {
+        ...rawUser,
+        role: fixedRole,
+        sector: rawUser.sector || matched?.sector,
+        stationCode: rawUser.stationCode || matched?.stationCode,
+      };
 
       setToken(res.data.token);
       setCurrentUser(fixedUser);
       localStorage.setItem('naftal_token', res.data.token);
       localStorage.setItem('naftal_user', JSON.stringify(fixedUser));
-      setActiveTab(fixedRole === 'CHEF_COMMERCIAL' ? 'inspections' : fixedRole === 'CHEF_STATION' ? 'signalements' : 'dashboard');
+      logAction('CONNEXION', `Connexion réussie (${fixedUser.email})`, fixedUser);
+      setActiveTab(fixedRole === 'CHEF_COMMERCIAL' ? 'inspections' : 'dashboard');
     } catch {
-      const demoUser = {
-        id: Date.now(),
-        matricule: loginRole.slice(0, 3) + '-01',
-        firstName: loginEmail.split('@')[0] || 'Utilisateur',
-        lastName: 'NAFTAL',
-        email: loginEmail,
-        role: loginRole,
-        stationCode: loginRole === 'CHEF_STATION' ? 'GDR 1501' : undefined,
+      if (!matched) {
+        setLoginError('Compte introuvable ou désactivé. Contactez l’Administratif.');
+        return;
+      }
+      const [firstName, ...rest] = matched.name.split(' ');
+      const sessionUser = {
+        id: matched.id,
+        matricule: matched.matricule,
+        firstName: firstName || matched.name,
+        lastName: rest.join(' ') || 'NAFTAL',
+        email: matched.email,
+        role: matched.role,
+        sector: matched.sector,
+        stationCode: matched.stationCode,
       };
       setToken('local-session');
-      setCurrentUser(demoUser);
+      setCurrentUser(sessionUser);
       localStorage.setItem('naftal_token', 'local-session');
-      localStorage.setItem('naftal_user', JSON.stringify(demoUser));
-      setActiveTab(loginRole === 'CHEF_COMMERCIAL' ? 'inspections' : loginRole === 'CHEF_STATION' ? 'signalements' : 'dashboard');
+      localStorage.setItem('naftal_user', JSON.stringify(sessionUser));
+      logAction('CONNEXION', `Connexion locale (${sessionUser.email})`, sessionUser);
+      setActiveTab(matched.role === 'CHEF_COMMERCIAL' ? 'inspections' : 'dashboard');
     }
   };
 
   const handleLogout = () => {
+    if (currentUser) {
+      logAction('DÉCONNEXION', `Déconnexion (${currentUser.email})`);
+    }
     setToken(null);
     setCurrentUser(null);
     localStorage.removeItem('naftal_token');
@@ -658,6 +720,22 @@ export function App() {
   }, [answers, prodQty, rhData]);
 
   const finalizeInspection = (status: 'BROUILLON' | 'FINALISEE') => {
+    if (status === 'FINALISEE') {
+      const prodSection = OFFICIAL_CHECKLIST.find((s) => s.id === 'produits')!;
+      const missingProducts = prodSection.items.filter((item) => {
+        const phys = prodQty[item.id]?.phys ?? '';
+        const compt = prodQty[item.id]?.compt ?? '';
+        return phys === '' || compt === '';
+      });
+
+      if (missingProducts.length > 0) {
+        alert(
+          `⚠️ Veuillez remplir obligatoirement la Quantité Physique et la Quantité Comptable pour tous les produits (${missingProducts.length} manquant(s)).`
+        );
+        return;
+      }
+    }
+
     const st = stations.find((s) => s.code === inspStationCode) || stations[0];
     const sectionScores: Record<string, number> = {};
     OFFICIAL_CHECKLIST.forEach((s) => { sectionScores[s.id] = getSectionScore(s); });
@@ -690,41 +768,37 @@ export function App() {
       const prodSection = OFFICIAL_CHECKLIST.find((s) => s.id === 'produits')!;
       const detected: AnomalyRecord[] = [];
       prodSection.items.forEach((item) => {
-        const physStr = prodQty[item.id]?.phys ?? '';
-        const comptStr = prodQty[item.id]?.compt ?? '';
-        if (physStr !== '' || comptStr !== '') {
-          const phys = Number(physStr || 0);
-          const compt = Number(comptStr || 0);
-          const ecart = phys - compt;
-          if (ecart < 0) {
-            detected.push({
-              id: Date.now() + Math.floor(Math.random() * 10000),
-              date: newReport.date,
-              stationCode: st.code,
-              stationName: st.name,
-              type: 'COULAGE',
-              product: item.label,
-              qtePhysique: phys,
-              qteComptable: compt,
-              ecart,
-              description: `Coulage détecté sur ${item.label} (${phys} vs ${compt})`,
-              status: 'OUVERTE',
-            });
-          } else if (ecart > 0) {
-            detected.push({
-              id: Date.now() + Math.floor(Math.random() * 10000),
-              date: newReport.date,
-              stationCode: st.code,
-              stationName: st.name,
-              type: 'EXCEDENT',
-              product: item.label,
-              qtePhysique: phys,
-              qteComptable: compt,
-              ecart,
-              description: `Excédent détecté sur ${item.label} (+${ecart})`,
-              status: 'OUVERTE',
-            });
-          }
+        const phys = Number(prodQty[item.id]?.phys || 0);
+        const compt = Number(prodQty[item.id]?.compt || 0);
+        const ecart = phys - compt;
+        if (ecart < 0) {
+          detected.push({
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            date: newReport.date,
+            stationCode: st.code,
+            stationName: st.name,
+            type: 'COULAGE',
+            product: item.label,
+            qtePhysique: phys,
+            qteComptable: compt,
+            ecart,
+            description: `Coulage détecté sur ${item.label} (${phys} vs ${compt})`,
+            status: 'OUVERTE',
+          });
+        } else if (ecart > 0) {
+          detected.push({
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            date: newReport.date,
+            stationCode: st.code,
+            stationName: st.name,
+            type: 'EXCEDENT',
+            product: item.label,
+            qtePhysique: phys,
+            qteComptable: compt,
+            ecart,
+            description: `Excédent détecté sur ${item.label} (+${ecart})`,
+            status: 'OUVERTE',
+          });
         }
       });
 
@@ -757,52 +831,28 @@ export function App() {
         },
         ...prev,
       ]);
+      logAction('INSPECTION_FINALISEE', `Station ${st.code} (${globalScore}%) — ${detected.length} écart(s)`);
       alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s).`);
     } else {
+      logAction('INSPECTION_BROUILLON', `Brouillon enregistré pour ${st.code}`);
       alert('💾 Brouillon enregistré.');
     }
   };
 
-  const coulageCount = anomalies.filter((a) => a.type === 'COULAGE').length;
-  const openSignalements = signalements.filter((s) => s.status !== 'RESOLUE' && s.status !== 'CLOTUREE').length;
-  const doneInterventions = interventions.filter((i) => i.status === 'TERMINEE').length;
-  const stationsWithAnomalies = new Set(anomalies.filter((a) => a.status !== 'CLOTUREE').map((a) => a.stationCode)).size;
-
-  const availableYears = useMemo(() => {
-    const yrs = new Set(reports.map((r) => r.year || r.date.slice(0, 4)));
-    return Array.from(yrs).sort().reverse();
-  }, [reports]);
-
-  const filteredReportsForChart = useMemo(() => {
-    return reports.filter((r) => {
-      const y = r.year || r.date.slice(0, 4);
-      const m = r.month || r.date.slice(5, 7);
-      const matchYear = filterYear === 'ALL' || y === filterYear;
-      const matchMonth = filterMonth === 'ALL' || m === filterMonth;
-      return matchYear && matchMonth;
-    });
-  }, [reports, filterYear, filterMonth]);
-
-  const avgGlobal = filteredReportsForChart.length
-    ? Math.round(filteredReportsForChart.reduce((a, r) => a + r.globalScore, 0) / filteredReportsForChart.length)
-    : 0;
-
-  const stationChartData = useMemo(() => {
-    return stations.map((st) => {
-      const stReports = filteredReportsForChart.filter((r) => r.stationCode === st.code);
-      const score = stReports.length
-        ? Math.round(stReports.reduce((a, r) => a + r.globalScore, 0) / stReports.length)
-        : 0;
-      return { code: st.code, name: st.name, score, count: stReports.length };
-    });
-  }, [stations, filteredReportsForChart]);
-
-  const unreadNotifs = notifications.filter((n) => !n.isRead).length;
-
-  const handleChangeRole = (userId: number, newRole: RoleType) => {
-    setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+  const handleValidateReport = (reportId: number) => {
+    setReports((prev) =>
+      prev.map((r) => (r.id === reportId ? { ...r, status: 'VALIDEE' } : r))
+    );
+    logAction('VALIDATION_RAPPORT', `Rapport #${reportId} validé officiellement`);
   };
 
+  const handleChangeRole = (userId: number, newRole: RoleType) => {
+    const target = usersList.find((u) => u.id === userId);
+    setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+    logAction('MODIFICATION_ROLE', `Rôle de ${target?.email} changé en ${newRole}`);
+  };
+
+  // ==================== LOGIN (sans sélecteur de rôle) ====================
   if (!token || !currentUser) {
     return (
       <div
@@ -845,19 +895,6 @@ export function App() {
           {loginError && <div className="error-alert">{loginError}</div>}
           <form onSubmit={handleLogin}>
             <div className="form-group">
-              <label>Rôle d’accès (4 accès)</label>
-              <select
-                value={loginRole}
-                onChange={(e) => setLoginRole(e.target.value as RoleType)}
-                style={{ borderRadius: '12px' }}
-              >
-                <option value="ADMINISTRATIF">Administratif</option>
-                <option value="CHEF_SECTEUR">Chef Secteur</option>
-                <option value="CHEF_COMMERCIAL">Chef Commercial</option>
-                <option value="CHEF_STATION">Chef Station</option>
-              </select>
-            </div>
-            <div className="form-group">
               <label>Email professionnel</label>
               <input
                 type="email"
@@ -897,26 +934,86 @@ export function App() {
     );
   }
 
+  // ==================== FILTRAGE STRICT DES DONNÉES PAR RÔLE ====================
   const role = normalizeRole(currentUser.role);
+
+  const allowedStations = stations.filter((s) => {
+    if (role === 'ADMINISTRATIF') return true;
+    if (role === 'CHEF_SECTEUR' || role === 'CHEF_COMMERCIAL') {
+      const userSector = currentUser.sector || 'Tizi-Ouzou';
+      return s.sector === userSector;
+    }
+    if (role === 'CHEF_STATION') {
+      return s.code === currentUser.stationCode;
+    }
+    return false;
+  });
+
+  const allowedCodes = new Set(allowedStations.map((s) => s.code));
+
+  const allowedReports = reports.filter((r) => {
+    if (role === 'ADMINISTRATIF') return true;
+    if (role === 'CHEF_COMMERCIAL') {
+      const myName = `${currentUser.firstName} ${currentUser.lastName}`;
+      return r.inspectorName === myName || allowedCodes.has(r.stationCode);
+    }
+    return allowedCodes.has(r.stationCode);
+  });
+
+  const allowedAnomalies = anomalies.filter((a) => allowedCodes.has(a.stationCode));
+  const allowedSignalements = signalements.filter((s) => allowedCodes.has(s.stationCode));
+  const allowedInterventions = interventions.filter((i) => allowedCodes.has(i.stationCode));
+
+  const coulageCount = allowedAnomalies.filter((a) => a.type === 'COULAGE').length;
+  const openSignalements = allowedSignalements.filter((s) => s.status !== 'RESOLUE' && s.status !== 'CLOTUREE').length;
+  const doneInterventions = allowedInterventions.filter((i) => i.status === 'TERMINEE').length;
+  const stationsWithAnomalies = new Set(
+    allowedAnomalies.filter((a) => a.status !== 'CLOTUREE').map((a) => a.stationCode)
+  ).size;
+
+  const availableYears = Array.from(new Set(allowedReports.map((r) => r.year || r.date.slice(0, 4)))).sort().reverse();
+
+  const filteredReportsForChart = allowedReports.filter((r) => {
+    const y = r.year || r.date.slice(0, 4);
+    const m = r.month || r.date.slice(5, 7);
+    const matchYear = filterYear === 'ALL' || y === filterYear;
+    const matchMonth = filterMonth === 'ALL' || m === filterMonth;
+    return matchYear && matchMonth;
+  });
+
+  const avgGlobal = filteredReportsForChart.length
+    ? Math.round(filteredReportsForChart.reduce((a, r) => a + r.globalScore, 0) / filteredReportsForChart.length)
+    : 0;
+
+  const stationChartData = allowedStations.map((st) => {
+    const stReports = filteredReportsForChart.filter((r) => r.stationCode === st.code);
+    const score = stReports.length
+      ? Math.round(stReports.reduce((a, r) => a + r.globalScore, 0) / stReports.length)
+      : 0;
+    return { code: st.code, name: st.name, score, count: stReports.length };
+  });
+
+  const unreadNotifs = notifications.filter((n) => !n.isRead).length;
+
   const menuItems: Array<{ id: TabId; label: string; icon: any; roles: RoleType[]; badge?: number }> = [
-    { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
+    { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'] },
     { id: 'map', label: '2. Carte des Stations', icon: MapPin, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
-    { id: 'stations', label: '3. Stations', icon: Fuel, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: stations.length },
-    { id: 'inspections', label: '4. Inspections / Checklist', icon: ClipboardCheck, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'] },
+    { id: 'stations', label: '3. Stations', icon: Fuel, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: allowedStations.length },
+    { id: 'inspections', label: '4. Inspections / Checklist', icon: ClipboardCheck, roles: ['ADMINISTRATIF', 'CHEF_COMMERCIAL'] },
     { id: 'products', label: '5. Gestion des Produits', icon: Package, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL'] },
-    { id: 'anomalies', label: '6. Anomalies / Coulage', icon: ShieldAlert, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: anomalies.length },
+    { id: 'anomalies', label: '6. Anomalies / Coulage', icon: ShieldAlert, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: allowedAnomalies.length },
     { id: 'signalements', label: '7. Signalements', icon: AlertTriangle, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_STATION'], badge: openSignalements },
     { id: 'interventions', label: '8. Maintenance / Interventions', icon: Wrench, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_STATION'] },
     { id: 'stats', label: '9. Statistiques', icon: BarChart3, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
     { id: 'reports', label: '10. Rapports PDF', icon: FileText, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'] },
-    { id: 'archives', label: '11. Archives', icon: Archive, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: reports.length },
+    { id: 'archives', label: '11. Archives', icon: Archive, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: allowedReports.length },
     { id: 'notifications', label: '12. Notifications', icon: Bell, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: unreadNotifs },
     { id: 'users', label: '13. Utilisateurs', icon: Users, roles: ['ADMINISTRATIF'] },
-    { id: 'settings', label: '14. Paramètres', icon: Settings, roles: ['ADMINISTRATIF'] },
+    { id: 'settings', label: '14. Paramètres & Historique', icon: Settings, roles: ['ADMINISTRATIF'] },
   ];
 
   const visibleMenu = menuItems.filter((m) => m.roles.includes(role));
-  const filteredStations = stations.filter((s) =>
+  const filteredStations = allowedStations.filter((s) =>
     `${s.code} ${s.name} ${s.sector} ${s.address}`.toLowerCase().includes(stationSearch.toLowerCase())
   );
 
@@ -987,26 +1084,18 @@ export function App() {
 
         <main
           className="content-area"
-          style={
-            activeTab === 'dashboard'
-              ? {
-                  background: '#f1f5f9',
-                  minHeight: 'calc(100vh - 70px)',
-                }
-              : undefined
-          }
+          style={activeTab === 'dashboard' ? { background: '#f1f5f9', minHeight: 'calc(100vh - 70px)' } : undefined}
         >
           {coulageCount > 0 && (
             <div className="error-alert no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '12px' }}>
-              <span><strong>🚨 ALERTE COULAGE :</strong> {coulageCount} coulage(s) détecté(s) sur le réseau.</span>
+              <span><strong>🚨 ALERTE COULAGE :</strong> {coulageCount} coulage(s) détecté(s) sur votre périmètre.</span>
               <button className="btn-urgent" style={{ padding: '0.35rem 0.75rem' }} onClick={() => setActiveTab('anomalies')}>Voir</button>
             </div>
           )}
 
-          {/* ==================== DASHBOARD PROFESSIONNEL NAFTAL ==================== */}
-          {activeTab === 'dashboard' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
+          {/* ==================== DASHBOARD ==================== */}
+          {activeTab === 'dashboard' && (
             <>
-              {/* Hero Banner avec nouvelle photo corporate */}
               <div
                 style={{
                   backgroundImage: `linear-gradient(120deg, rgba(0, 32, 70, 0.92), rgba(0, 56, 118, 0.78)), url('${HERO_BG_URL}')`,
@@ -1027,54 +1116,56 @@ export function App() {
               >
                 <div>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'rgba(255,230,0,0.18)', color: '#FFE600', padding: '0.25rem 0.7rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, marginBottom: '0.6rem' }}>
-                    <Activity size={14} /> SUPERVISION RÉSEAU • TIZI-OUZOU
+                    <Activity size={14} /> {role === 'CHEF_STATION' ? `STATION ${currentUser.stationCode}` : 'SUPERVISION RÉSEAU • TIZI-OUZOU'}
                   </div>
                   <h2 style={{ fontSize: '1.75rem', fontWeight: 800, margin: 0 }}>
-                    Tableau de Bord — Direction Commerciale
+                    Tableau de Bord — {role}
                   </h2>
                   <p style={{ margin: '0.4rem 0 0', opacity: 0.9, fontSize: '0.95rem' }}>
-                    Suivi en temps réel des <strong>{stations.length} stations-service</strong>, inspections et alertes coulage.
+                    Périmètre autorisé : <strong>{allowedStations.length} station(s)</strong>, inspections et alertes coulage.
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <button
-                    className="btn-gold"
-                    onClick={() => setActiveTab('inspections')}
-                    style={{ borderRadius: '10px', padding: '0.7rem 1.2rem', fontWeight: 700 }}
-                  >
-                    <PlusCircle size={16} /> Nouvelle Inspection
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('map')}
-                    style={{
-                      background: 'rgba(255,255,255,0.15)',
-                      color: '#fff',
-                      border: '1px solid rgba(255,255,255,0.35)',
-                      borderRadius: '10px',
-                      padding: '0.7rem 1.1rem',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <MapPin size={16} /> Carte GPS
-                  </button>
+                  {(role === 'ADMINISTRATIF' || role === 'CHEF_COMMERCIAL') && (
+                    <button
+                      className="btn-gold"
+                      onClick={() => setActiveTab('inspections')}
+                      style={{ borderRadius: '10px', padding: '0.7rem 1.2rem', fontWeight: 700 }}
+                    >
+                      <PlusCircle size={16} /> Nouvelle Inspection
+                    </button>
+                  )}
+                  {(role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
+                    <button
+                      onClick={() => setActiveTab('map')}
+                      style={{
+                        background: 'rgba(255,255,255,0.15)',
+                        color: '#fff',
+                        border: '1px solid rgba(255,255,255,0.35)',
+                        borderRadius: '10px',
+                        padding: '0.7rem 1.1rem',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <MapPin size={16} /> Carte GPS
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Cartes KPI Modernisées */}
               <div className="kpi-grid" style={{ marginBottom: '1.5rem' }}>
                 <div className="kpi-card" onClick={() => setActiveTab('stations')} style={{ borderTop: '3px solid #002b5b' }}>
-                  <div className="kpi-info"><span>Total Stations</span><h3>{stations.length}</h3></div>
+                  <div className="kpi-info"><span>Stations (Périmètre)</span><h3>{allowedStations.length}</h3></div>
                   <div className="kpi-icon-box blue"><Fuel size={22} /></div>
                 </div>
                 <div
                   className="kpi-card"
                   style={{ cursor: 'pointer', borderTop: '3px solid #16a34a', boxShadow: showAvgModal ? '0 0 0 2px #16a34a' : undefined }}
                   onClick={() => setShowAvgModal((prev) => !prev)}
-                  title="Cliquez pour afficher les moyennes générales par station"
                 >
                   <div className="kpi-info">
                     <span>Moyenne Générale <small style={{ color: '#16a34a', fontWeight: 700 }}>• Cliquer</small></span>
@@ -1083,7 +1174,7 @@ export function App() {
                   <div className="kpi-icon-box green"><TrendingUp size={22} /></div>
                 </div>
                 <div className="kpi-card" onClick={() => setActiveTab('archives')} style={{ borderTop: '3px solid #eab308' }}>
-                  <div className="kpi-info"><span>Inspections</span><h3>{reports.length}</h3></div>
+                  <div className="kpi-info"><span>Inspections</span><h3>{allowedReports.length}</h3></div>
                   <div className="kpi-icon-box gold"><ClipboardCheck size={22} /></div>
                 </div>
                 <div className="kpi-card" onClick={() => setActiveTab('anomalies')} style={{ borderTop: '3px solid #dc2626' }}>
@@ -1104,7 +1195,6 @@ export function App() {
                 </div>
               </div>
 
-              {/* Panneau Comparaison Moyenne Générale filtrable par Année / Mois */}
               {showAvgModal && (
                 <div className="panel" style={{ marginBottom: '1.5rem', border: '2px solid #16a34a', borderRadius: '14px' }}>
                   <div className="panel-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
@@ -1136,10 +1226,6 @@ export function App() {
                           name="Moyenne Générale (%)"
                           fill="#16a34a"
                           radius={[6, 6, 0, 0]}
-                          onClick={(data) => {
-                            const found = stations.find((s) => s.code === data.code);
-                            if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
-                          }}
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -1147,11 +1233,10 @@ export function App() {
                 </div>
               )}
 
-              {/* Grille 2 colonnes : Graphique Performance + Alertes récentes */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
                 <div className="panel" style={{ borderRadius: '14px', margin: 0 }}>
                   <div className="panel-header">
-                    <h3>Performance par Station (Cliquez sur une barre)</h3>
+                    <h3>Performance par Station</h3>
                     <span className="badge">{filteredReportsForChart.length} rapport(s)</span>
                   </div>
                   <div style={{ width: '100%', height: 320 }}>
@@ -1161,16 +1246,7 @@ export function App() {
                         <XAxis dataKey="code" tick={{ fontSize: 11 }} />
                         <YAxis domain={[0, 100]} />
                         <Tooltip />
-                        <Bar
-                          dataKey="score"
-                          name="Score (%)"
-                          fill="#002b5b"
-                          radius={[6, 6, 0, 0]}
-                          onClick={(data) => {
-                            const found = stations.find((s) => s.code === data.code);
-                            if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
-                          }}
-                        />
+                        <Bar dataKey="score" name="Score (%)" fill="#002b5b" radius={[6, 6, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1189,17 +1265,17 @@ export function App() {
                         <tr><th>Station</th><th>Type</th><th>Écart</th></tr>
                       </thead>
                       <tbody>
-                        {anomalies.slice(0, 6).map((a) => (
+                        {allowedAnomalies.slice(0, 6).map((a) => (
                           <tr key={a.id}>
                             <td><strong>{a.stationCode}</strong><div style={{ fontSize: '0.78rem', color: '#64748b' }}>{a.product || a.date}</div></td>
                             <td><span className={`badge ${a.type === 'COULAGE' ? 'danger' : 'warn'}`}>{a.type}</span></td>
                             <td><strong>{a.ecart ?? '-'}</strong></td>
                           </tr>
                         ))}
-                        {anomalies.length === 0 && (
+                        {allowedAnomalies.length === 0 && (
                           <tr>
                             <td colSpan={3} style={{ textAlign: 'center', color: '#64748b', padding: '2rem 0' }}>
-                              ✅ Aucune anomalie critique détectée sur le réseau.
+                              ✅ Aucune anomalie critique détectée sur votre périmètre.
                             </td>
                           </tr>
                         )}
@@ -1214,7 +1290,7 @@ export function App() {
           {activeTab === 'map' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
             <div className="panel">
               <div className="panel-header">
-                <h3>Carte Interactive des Stations-Service NAFTAL ({stations.length})</h3>
+                <h3>Carte Interactive des Stations-Service NAFTAL ({allowedStations.length})</h3>
               </div>
               <div style={{ height: '500px', width: '100%', borderRadius: '12px', overflow: 'hidden', border: '1.5px solid #cbd5e1' }}>
                 <MapContainer center={[36.7169, 4.0497]} zoom={10} style={{ height: '100%', width: '100%' }}>
@@ -1222,10 +1298,10 @@ export function App() {
                     attribution="&copy; OpenStreetMap contributors"
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                   />
-                  {stations.filter((s) => s.lat && s.lng).map((st) => {
-                    const stAnomalies = anomalies.filter((a) => a.stationCode === st.code && a.status !== 'CLOTUREE');
+                  {allowedStations.filter((s) => s.lat && s.lng).map((st) => {
+                    const stAnomalies = allowedAnomalies.filter((a) => a.stationCode === st.code && a.status !== 'CLOTUREE');
                     const hasCoulage = stAnomalies.some((a) => a.type === 'COULAGE');
-                    const lastRep = reports.find((r) => r.stationCode === st.code);
+                    const lastRep = allowedReports.find((r) => r.stationCode === st.code);
                     return (
                       <Marker key={st.id} position={[st.lat!, st.lng!]}>
                         <Popup>
@@ -1282,6 +1358,7 @@ export function App() {
                         onClick={() => {
                           if (!newStationCode || !newStationName) return;
                           setStations((p) => [...p, { id: Date.now(), code: newStationCode, name: newStationName, sector: newStationSector, wilaya: newStationSector, address: newStationName, isActive: true }]);
+                          logAction('AJOUT_STATION', `Ajout de ${newStationCode} — ${newStationName}`);
                           setNewStationCode(''); setNewStationName('');
                         }}
                       >
@@ -1310,7 +1387,7 @@ export function App() {
             </div>
           )}
 
-          {activeTab === 'inspections' && (
+          {activeTab === 'inspections' && (role === 'ADMINISTRATIF' || role === 'CHEF_COMMERCIAL') && (
             <div className="panel official-checklist">
               <div className="oc-header">
                 <div>
@@ -1321,7 +1398,7 @@ export function App() {
                       onChange={(e) => setInspStationCode(e.target.value)}
                       style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', borderRadius: '6px' }}
                     >
-                      {stations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
+                      {allowedStations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
                     </select>
                   </p>
                 </div>
@@ -1352,8 +1429,8 @@ export function App() {
                           <th>Catégorie</th>
                           <th>Produit</th>
                           <th>Disponibilité</th>
-                          <th>Qté Physique</th>
-                          <th>Qté Comptable</th>
+                          <th>Qté Physique *</th>
+                          <th>Qté Comptable *</th>
                           <th>Comparaison (Coulage / Excédent)</th>
                         </tr>
                       </thead>
@@ -1526,7 +1603,7 @@ export function App() {
 
               <div className="bottom-action-bar no-print">
                 <button className="btn-outline" onClick={() => finalizeInspection('BROUILLON')}><Save size={16} /> Enregistrer brouillon</button>
-                <button className="btn-primary" onClick={() => finalizeInspection('FINALISEE')}><CheckCircle2 size={16} /> Finaliser l’inspection</button>
+                <button className="btn-primary" onClick={() => finalizeInspection('FINALISEE')}><CheckCircle2 size={16} /> Finaliser & Envoyer</button>
                 <button className="btn-gold" onClick={() => window.print()}><Download size={16} /> Générer PDF</button>
               </div>
             </div>
@@ -1536,9 +1613,11 @@ export function App() {
             <div className="panel">
               <div className="panel-header">
                 <h3>Gestion des Produits — Synthèse Physique / Comptable / Coulage</h3>
-                <button className="btn-gold" onClick={() => setActiveTab('inspections')}>
-                  <PlusCircle size={15} /> Saisir une inspection
-                </button>
+                {(role === 'ADMINISTRATIF' || role === 'CHEF_COMMERCIAL') && (
+                  <button className="btn-gold" onClick={() => setActiveTab('inspections')}>
+                    <PlusCircle size={15} /> Saisir une inspection
+                  </button>
+                )}
               </div>
               <div className="table-responsive">
                 <table>
@@ -1548,7 +1627,7 @@ export function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {anomalies.filter((a) => a.product).map((a) => (
+                    {allowedAnomalies.filter((a) => a.product).map((a) => (
                       <tr key={a.id}>
                         <td>{a.date}</td>
                         <td><strong>{a.stationCode}</strong> - {a.stationName}</td>
@@ -1559,8 +1638,8 @@ export function App() {
                         <td><span className={`badge ${a.type === 'COULAGE' ? 'danger' : 'warn'}`}>{a.type}</span></td>
                       </tr>
                     ))}
-                    {anomalies.filter((a) => a.product).length === 0 && (
-                      <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>Aucun écart de stock enregistré pour le moment.</td></tr>
+                    {allowedAnomalies.filter((a) => a.product).length === 0 && (
+                      <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>Aucun écart de stock enregistré sur votre périmètre.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1575,7 +1654,7 @@ export function App() {
                 <table>
                   <thead><tr><th>Date</th><th>Station</th><th>Type</th><th>Produit</th><th>Phys / Compt</th><th>Écart</th><th>Statut</th></tr></thead>
                   <tbody>
-                    {anomalies.map((a) => (
+                    {allowedAnomalies.map((a) => (
                       <tr key={a.id}>
                         <td>{a.date}</td>
                         <td><strong>{a.stationCode}</strong> - {a.stationName}</td>
@@ -1618,11 +1697,12 @@ export function App() {
                 className="btn-primary"
                 onClick={() => {
                   if (!sigDesc) return;
-                  const st = stations.find((s) => s.code === (currentUser.stationCode || 'GDR 1501')) || stations[0];
+                  const st = allowedStations[0] || stations[0];
                   setSignalements((p) => [
                     { id: Date.now(), date: new Date().toISOString().split('T')[0], stationCode: st.code, stationName: st.name, type: sigType, location: sigLoc, description: sigDesc, priority: sigPriority, status: 'NOUVELLE' },
                     ...p,
                   ]);
+                  logAction('NOUVEAU_SIGNALEMENT', `${st.code} — ${sigType}: ${sigDesc}`);
                   setSigLoc(''); setSigDesc('');
                 }}
               >
@@ -1632,7 +1712,7 @@ export function App() {
                 <table>
                   <thead><tr><th>Date</th><th>Station</th><th>Type</th><th>Description</th><th>Priorité</th><th>Statut</th></tr></thead>
                   <tbody>
-                    {signalements.map((s) => (
+                    {allowedSignalements.map((s) => (
                       <tr key={s.id}>
                         <td>{s.date}</td><td>{s.stationCode}</td><td>{s.type}</td><td>{s.description}</td>
                         <td><span className={`badge ${s.priority === 'URGENTE' ? 'danger' : 'warn'}`}>{s.priority}</span></td>
@@ -1656,7 +1736,7 @@ export function App() {
                     <div className="form-group">
                       <label>Station</label>
                       <select value={intStationCode} onChange={(e) => setIntStationCode(e.target.value)}>
-                        {stations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
+                        {allowedStations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
                       </select>
                     </div>
                     <div className="form-group">
@@ -1688,7 +1768,7 @@ export function App() {
                     className="btn-primary"
                     onClick={() => {
                       if (!intEquipment) return;
-                      const st = stations.find((s) => s.code === intStationCode) || stations[0];
+                      const st = allowedStations.find((s) => s.code === intStationCode) || allowedStations[0];
                       setInterventions((p) => [
                         {
                           id: Date.now(),
@@ -1704,6 +1784,7 @@ export function App() {
                         },
                         ...p,
                       ]);
+                      logAction('NOUVELLE_INTERVENTION', `${st.code} — ${intEquipment}`);
                       setIntEquipment(''); setIntDesc(''); setIntResponsible(''); setIntCost('');
                     }}
                   >
@@ -1718,7 +1799,7 @@ export function App() {
                     <tr><th>Station</th><th>Équipement</th><th>Responsable</th><th>Dates</th><th>Coût (DA)</th><th>Statut</th></tr>
                   </thead>
                   <tbody>
-                    {interventions.map((it) => (
+                    {allowedInterventions.map((it) => (
                       <tr key={it.id}>
                         <td><strong>{it.stationCode}</strong> - {it.stationName}</td>
                         <td><strong>{it.equipment}</strong><div style={{ fontSize: '0.8rem', color: '#64748b' }}>{it.description}</div></td>
@@ -1767,19 +1848,32 @@ export function App() {
 
           {(activeTab === 'archives' || activeTab === 'reports') && (
             <div className="panel">
-              <div className="panel-header"><h3>Archives & Rapports PDF ({reports.length})</h3></div>
+              <div className="panel-header"><h3>Archives & Rapports PDF ({allowedReports.length})</h3></div>
               <div className="table-responsive">
                 <table>
-                  <thead><tr><th>Date</th><th>Station</th><th>Inspecteur</th><th>Statut</th><th>Moyenne</th><th>PDF</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Station</th><th>Inspecteur</th><th>Statut</th><th>Moyenne</th><th>Actions</th></tr></thead>
                   <tbody>
-                    {reports.map((r) => (
+                    {allowedReports.map((r) => (
                       <tr key={r.id}>
                         <td>{r.date}</td>
                         <td><strong>{r.stationCode}</strong> - {r.stationName}</td>
                         <td>{r.inspectorName}</td>
-                        <td><span className="badge">{r.status}</span></td>
+                        <td>
+                          <span className={`badge ${r.status === 'VALIDEE' ? 'ok' : r.status === 'FINALISEE' ? 'warn' : ''}`}>
+                            {r.status}
+                          </span>
+                        </td>
                         <td><span className={`badge ${r.globalScore >= 80 ? 'ok' : r.globalScore >= 50 ? 'warn' : 'danger'}`}>{r.globalScore}%</span></td>
-                        <td><button className="btn-gold" style={{ padding: '0.35rem 0.7rem' }} onClick={() => window.print()}><Printer size={14} /> PDF</button></td>
+                        <td style={{ display: 'flex', gap: '0.4rem' }}>
+                          {role === 'ADMINISTRATIF' && r.status === 'FINALISEE' && (
+                            <button className="btn-primary" style={{ padding: '0.35rem 0.65rem' }} onClick={() => handleValidateReport(r.id)}>
+                              <Check size={14} /> Valider
+                            </button>
+                          )}
+                          <button className="btn-gold" style={{ padding: '0.35rem 0.7rem' }} onClick={() => window.print()}>
+                            <Printer size={14} /> PDF
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1808,7 +1902,7 @@ export function App() {
               <div className="panel-header"><h3>Gestion des Utilisateurs & Accès (4 Rôles)</h3></div>
               <div className="table-responsive">
                 <table>
-                  <thead><tr><th>Matricule</th><th>Nom</th><th>Email</th><th>Accès / Rôle (Modifiable)</th><th>Statut</th></tr></thead>
+                  <thead><tr><th>Matricule</th><th>Nom</th><th>Email</th><th>Accès / Rôle (Modifiable)</th><th>Périmètre</th><th>Statut</th></tr></thead>
                   <tbody>
                     {usersList.map((u) => (
                       <tr key={u.id}>
@@ -1827,6 +1921,7 @@ export function App() {
                             <option value="CHEF_STATION">Chef Station</option>
                           </select>
                         </td>
+                        <td>{u.stationCode || u.sector || 'Global'}</td>
                         <td><span className={`badge ${u.isActive ? 'ok' : 'danger'}`}>{u.isActive ? 'Actif' : 'Désactivé'}</span></td>
                       </tr>
                     ))}
@@ -1837,34 +1932,65 @@ export function App() {
           )}
 
           {activeTab === 'settings' && role === 'ADMINISTRATIF' && (
-            <div className="panel">
-              <div className="panel-header">
-                <h3>Paramètres de la Plateforme</h3>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '540px' }}>
-                <div className="form-group">
-                  <label>Langue par défaut</label>
-                  <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
-                    <option value="fr">Français</option>
-                    <option value="ar">العربية</option>
-                  </select>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>Paramètres de la Plateforme</h3>
                 </div>
-                <div className="form-group">
-                  <label>Sauvegarde / Exportation JSON locale</label>
-                  <button
-                    className="btn-gold"
-                    onClick={() => {
-                      const backup = { stations, reports, anomalies, signalements, interventions, usersList };
-                      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `my-naftal-backup-${new Date().toISOString().split('T')[0]}.json`;
-                      a.click();
-                    }}
-                  >
-                    <Download size={16} /> Télécharger une sauvegarde complète
-                  </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '540px' }}>
+                  <div className="form-group">
+                    <label>Langue par défaut</label>
+                    <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+                      <option value="fr">Français</option>
+                      <option value="ar">العربية</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Sauvegarde / Exportation JSON locale</label>
+                    <button
+                      className="btn-gold"
+                      onClick={() => {
+                        const backup = { stations, reports, anomalies, signalements, interventions, usersList, auditLogs };
+                        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `my-naftal-backup-${new Date().toISOString().split('T')[0]}.json`;
+                        a.click();
+                      }}
+                    >
+                      <Download size={16} /> Télécharger une sauvegarde complète
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <History size={18} /> Historique des Activités & Traçabilité ({auditLogs.length})
+                  </h3>
+                </div>
+                <div className="table-responsive">
+                  <table>
+                    <thead>
+                      <tr><th>Date / Heure</th><th>Utilisateur</th><th>Rôle</th><th>Action</th><th>Détails</th></tr>
+                    </thead>
+                    <tbody>
+                      {auditLogs.map((log) => (
+                        <tr key={log.id}>
+                          <td>{log.date}</td>
+                          <td><strong>{log.user}</strong></td>
+                          <td><span className="badge">{log.role}</span></td>
+                          <td><strong>{log.action}</strong></td>
+                          <td>{log.details}</td>
+                        </tr>
+                      ))}
+                      {auditLogs.length === 0 && (
+                        <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b' }}>Aucune activité enregistrée pour le moment.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
