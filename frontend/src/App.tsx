@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, type FormEvent } from 'react';
+import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import axios from 'axios';
 import {
   Eye,
@@ -11,7 +11,6 @@ import {
   Users,
   Camera,
   BarChart3,
-  UserPlus,
   LayoutDashboard,
   Fuel,
   ClipboardCheck,
@@ -19,20 +18,41 @@ import {
   LogOut,
   Search,
   Check,
+  X,
   Save,
   Download,
   Languages,
   Menu,
-  X,
+  MapPin,
+  Bell,
+  Settings,
+  Package,
+  Archive,
   ChevronLeft,
   ChevronRight,
+  ShieldAlert,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  LineChart,
+  Line,
+} from 'recharts';
+import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
 import './App.css';
 
 const API_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : 'http://localhost:5000/api';
 
 type Lang = 'fr' | 'ar';
-type SectionType = 'boolean' | 'products' | 'rh';
+type RoleType = 'ADMINISTRATIF' | 'CHEF_SECTEUR' | 'CHEF_COMMERCIAL' | 'CHEF_STATION';
+type EvalStatus = 'CONFORME' | 'NON_CONFORME' | 'NA';
+type SectionType = 'checklist' | 'products' | 'rh';
 
 interface InspectionItem {
   id: string;
@@ -45,27 +65,121 @@ interface InspectionSection {
   code: string;
   title: string;
   type: SectionType;
-  totalPoints: number;
   items: InspectionItem[];
 }
+
+interface Station {
+  id: number;
+  code: string;
+  name: string;
+  sector: string;
+  wilaya: string;
+  address: string;
+  lat?: number | null;
+  lng?: number | null;
+  isActive: boolean;
+}
+
+interface AnomalyRecord {
+  id: number;
+  date: string;
+  stationCode: string;
+  stationName: string;
+  type: 'COULAGE' | 'EXCEDENT' | 'NON_CONFORMITE';
+  product?: string;
+  qtePhysique?: number;
+  qteComptable?: number;
+  ecart?: number;
+  description: string;
+  status: 'OUVERTE' | 'EN_COURS' | 'RESOLUE' | 'CLOTUREE';
+}
+
+interface InspectionReport {
+  id: number;
+  date: string;
+  stationCode: string;
+  stationName: string;
+  sector: string;
+  inspectorName: string;
+  status: 'BROUILLON' | 'FINALISEE';
+  globalScore: number;
+  sectionScores: Record<string, number>;
+  answers: Record<string, EvalStatus>;
+  prodQty: Record<string, { phys: string; compt: string }>;
+  rhData: Record<string, { org: string; reel: string }>;
+  comments: Record<string, string>;
+}
+
+interface Signalement {
+  id: number;
+  date: string;
+  stationCode: string;
+  stationName: string;
+  type: string;
+  location: string;
+  description: string;
+  priority: 'BASSE' | 'MOYENNE' | 'HAUTE' | 'URGENTE';
+  status: 'NOUVELLE' | 'EN_COURS' | 'EN_ATTENTE' | 'RESOLUE' | 'CLOTUREE';
+}
+
+interface Intervention {
+  id: number;
+  stationCode: string;
+  stationName: string;
+  equipment: string;
+  description: string;
+  responsible: string;
+  startDate: string;
+  endDate: string;
+  cost: number;
+  status: 'PLANIFIEE' | 'EN_COURS' | 'TERMINEE';
+}
+
+interface NotificationItem {
+  id: number;
+  date: string;
+  title: string;
+  message: string;
+  type: 'COULAGE' | 'SIGNALEMENT' | 'INSPECTION' | 'STATION';
+  isRead: boolean;
+}
+
+const INITIAL_TIZI_STATIONS: Station[] = [
+  { id: 1, code: 'GDR 1501', name: 'Draa el Mizan 1', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Draa el Mizan', lat: 36.5364, lng: 3.8342, isActive: true },
+  { id: 2, code: 'GDR 1502', name: 'Tizi-Ouzou', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Centre Ville Tizi-Ouzou', lat: 36.7169, lng: 4.0497, isActive: true },
+  { id: 3, code: 'GD R1503', name: 'Tizi-Ghenif', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Tizi-Ghenif', lat: 36.5881, lng: 3.7736, isActive: true },
+  { id: 4, code: 'GD R1504', name: 'Boghni', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Boghni', lat: 36.5425, lng: 3.9514, isActive: true },
+  { id: 5, code: 'GD R1505', name: 'AZEFFOUNE2', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Azeffoun', lat: 36.8936, lng: 4.4197, isActive: true },
+  { id: 6, code: 'GD R1506', name: 'Azeffoune', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Azeffoun Centre', lat: 36.8962, lng: 4.4215, isActive: true },
+  { id: 7, code: 'GD R1507', name: 'Boukhafla', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Boukhafla', lat: 36.725, lng: 4.065, isActive: true },
+  { id: 8, code: 'GD R1509', name: 'Larbaa Nath Irathen', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Larbaa Nath Irathen', lat: 36.6383, lng: 4.2056, isActive: true },
+  { id: 9, code: 'GD R1510', name: 'Tigzirt', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Tigzirt', lat: 36.8933, lng: 4.1244, isActive: true },
+  { id: 10, code: 'GD R1512', name: 'Draa el Mizan 2', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Draa el Mizan', lat: 36.539, lng: 3.841, isActive: true },
+  { id: 11, code: 'GD R1513', name: 'Draa Ben Khedda', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Draa Ben Khedda', lat: 36.7347, lng: 3.9628, isActive: true },
+  { id: 12, code: 'GD R1515', name: 'Beni Douala', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Beni Douala', lat: 36.6186, lng: 4.0725, isActive: true },
+  { id: 13, code: 'GD R1516', name: 'Yakourene', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Yakourene', lat: 36.7336, lng: 4.4422, isActive: true },
+  { id: 14, code: 'GD R1517', name: 'Azazga', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Azazga', lat: 36.7447, lng: 4.3717, isActive: true },
+  { id: 15, code: 'GD R1518', name: 'Ain El Hamam', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Ain El Hammam', lat: 36.5653, lng: 4.3069, isActive: true },
+  { id: 16, code: 'GD R3522', name: 'Naceria', sector: 'Tizi-Ouzou', wilaya: 'Boumerdès / Tizi-Ouzou', address: 'Naceria', lat: 36.7519, lng: 3.8358, isActive: true },
+  { id: 17, code: 'GD R3523', name: 'Takdempt', sector: 'Tizi-Ouzou', wilaya: 'Tizi-Ouzou', address: 'Takdempt', lat: 36.885, lng: 4.085, isActive: true },
+];
 
 const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'gestion',
     code: '1',
-    title: 'VOLET GESTION ET DOCUMENTS',
-    type: 'boolean',
-    totalPoints: 25,
+    title: 'Volet Gestion et Documents',
+    type: 'checklist',
     items: [
-      { id: 'g1', label: 'Le port obligatoire de la tenue de travail par l’ensemble du personnel de la GD' },
-      { id: 'g2', label: 'Le port obligatoire du badge par l’ensemble du personnel de la GD' },
-      { id: 'g3', label: 'L’affichage obligatoire du planning de travail dans S/S GD' },
-      { id: 'g4', label: 'Présences des fiches de stock (016) renseignées pour tous les produits obligatoires' },
-      { id: 'g5', label: 'Vérifier que chaque agent a reçu sa fiche de poste' },
-      { id: 'g6', label: 'Fonctionnement du système de paiement électronique NAFTALcard' },
+      { id: 'g1', label: 'Port obligatoire de la tenue de travail par l’ensemble du personnel' },
+      { id: 'g2', label: 'Port obligatoire du badge par l’ensemble du personnel' },
+      { id: 'g3', label: 'Affichage obligatoire du planning de travail' },
+      { id: 'g4', label: 'Présence des fiches de stock (016) renseignées' },
+      { id: 'g5', label: 'Chaque agent a reçu sa fiche de poste' },
+      { id: 'g6', label: 'Fonctionnement du paiement électronique NAFTALcard' },
       { id: 'g7', label: 'Autorisation d’Exploitation de la Station' },
       { id: 'g8', label: 'Registre de commerce secondaire' },
-      { id: 'g9', label: 'Note de service pour les conditions de dépotage des carburants dans les S/S GD' },
+      { id: 'g9', label: 'Note de service conditions de dépotage' },
       { id: 'g10', label: 'Visite de l’ENACT (date de passage)' },
       { id: 'g11', label: 'Dernière réépreuve de la citerne GPLc (PV N°)' },
       { id: 'g12_1', label: 'Doléances', category: '12.1 Registres de fonctionnements' },
@@ -77,7 +191,7 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
       { id: 'g13_2', label: 'Registre des congés payés', category: '12.2 Registres légaux (Loi 90-11)' },
       { id: 'g13_3', label: 'Registre du personnel', category: '12.2 Registres légaux (Loi 90-11)' },
       { id: 'g13_4', label: 'Registre des accidents de travail', category: '12.2 Registres légaux (Loi 90-11)' },
-      { id: 'g13_5', label: 'Vérifications techniques des installations & équipements', category: '12.2 Registres légaux (Loi 90-11)' },
+      { id: 'g13_5', label: 'Vérifications techniques installations & équipements', category: '12.2 Registres légaux (Loi 90-11)' },
       { id: 'g13_6', label: 'Hygiène, sécurité et médecine de travail', category: '12.2 Registres légaux (Loi 90-11)' },
       { id: 'g13_7', label: 'Observations et mise en demeure', category: '12.2 Registres légaux (Loi 90-11)' },
       { id: 'g13_8', label: 'Travailleurs étrangers', category: '12.2 Registres légaux (Loi 90-11)' },
@@ -86,9 +200,8 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'box-gerance',
     code: '2',
-    title: 'BOX DE GERANCE',
-    type: 'boolean',
-    totalPoints: 15,
+    title: 'Box de Gérance',
+    type: 'checklist',
     items: [
       { id: 'bg1', label: 'Plaque de signalisation du box de gérance' },
       { id: 'bg2', label: 'Rangement du bureau' },
@@ -101,24 +214,23 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
       { id: 'bg9', label: 'Ligne téléphonique et lignes spécialisées' },
       { id: 'bg10', label: 'Liaison 3G / 4G' },
       { id: 'bg11', label: 'Extincteur type CO2' },
-      { id: 'bg12', label: 'Présence de lampe torche et couverture anti-feu' },
+      { id: 'bg12', label: 'Lampe torche et couverture anti-feu' },
       { id: 'bg13', label: 'Sirène d’alarme opérationnelle' },
-      { id: 'bg14', label: 'Présence de boite à pharmacie' },
+      { id: 'bg14', label: 'Boite à pharmacie' },
       { id: 'bg15', label: 'Fonctionnalité du coffre-fort' },
     ],
   },
   {
     id: 'local-technique',
     code: '3',
-    title: 'LOCAL TECHNIQUE',
-    type: 'boolean',
-    totalPoints: 7,
+    title: 'Local Technique',
+    type: 'checklist',
     items: [
       { id: 'lt1', label: 'Aspect général, état de propreté' },
-      { id: 'lt2', label: 'Etat de l’Armoire électrique (composants, étanchéité, fermeture)' },
+      { id: 'lt2', label: 'Armoire électrique (composants, étanchéité, fermeture)' },
       { id: 'lt3', label: 'Fonctionnalité du variateur de vitesse' },
       { id: 'lt4', label: 'Fonctionnalité du stabilisateur de courant' },
-      { id: 'lt5', label: 'Fonctionnalité de l’onduleur en mode online' },
+      { id: 'lt5', label: 'Fonctionnalité de l’onduleur online' },
       { id: 'lt6', label: 'Etat Local Télécom' },
       { id: 'lt7', label: 'Extincteur type CO2' },
     ],
@@ -126,9 +238,8 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'produits',
     code: '4',
-    title: 'VOLET PRODUITS',
+    title: 'Volet Produits',
     type: 'products',
-    totalPoints: 21,
     items: [
       { id: 'p1', label: 'S/Plomb', category: 'CARBURANTS' },
       { id: 'p2', label: 'Gasoil', category: 'CARBURANTS' },
@@ -156,9 +267,8 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'rh',
     code: '5',
-    title: 'VOLET R.H. (EFFECTIF)',
+    title: 'Volet RH',
     type: 'rh',
-    totalPoints: 11,
     items: [
       { id: 'rh1', label: 'Chef de Station' },
       { id: 'rh2', label: 'Chef de Station Adjoint' },
@@ -176,25 +286,24 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'zone-exterieure',
     code: '6',
-    title: 'ZONE EXTERIEURE',
-    type: 'boolean',
-    totalPoints: 19,
+    title: 'Zone Extérieure',
+    type: 'checklist',
     items: [
-      { id: 'ze1', label: 'Présence de plaques de pré-signalisation de la SS' },
+      { id: 'ze1', label: 'Plaques de pré-signalisation de la SS' },
       { id: 'ze2', label: 'Etat Barrière d’entrée et de sortie' },
       { id: 'ze3', label: 'Etat de la Piste de circulation' },
       { id: 'ze4', label: 'Etat Clôture de la Station' },
-      { id: 'ze5', label: 'Etat Panneaux d’affichages caissons/sucettes' },
-      { id: 'ze6', label: 'Etat Plaques de signalisation et pictogrammes' },
+      { id: 'ze5', label: 'Panneaux d’affichages caissons/sucettes' },
+      { id: 'ze6', label: 'Plaques de signalisation et pictogrammes' },
       { id: 'ze7', label: 'Peinture extérieure des murs et façades' },
       { id: 'ze8', label: 'Espaces Verts (désherbages)' },
-      { id: 'ze9', label: 'Etat Magasin de stockage (Intérieur / Extérieur)' },
-      { id: 'ze10', label: 'Présences d’extincteurs à poudre' },
+      { id: 'ze9', label: 'Magasin de stockage (Intérieur / Extérieur)' },
+      { id: 'ze10', label: 'Extincteurs à poudre' },
       { id: 'ze11', label: 'Etat du Totem sigle NAFTAL' },
-      { id: 'ze12', label: 'Etat du Totem prix et affichages de prix' },
+      { id: 'ze12', label: 'Etat du Totem prix et affichages' },
       { id: 'ze13', label: 'Etat de l’habillage' },
       { id: 'ze14', label: 'Etat de l’Auvent' },
-      { id: 'ze15', label: 'Présences des bandes LED périphériques' },
+      { id: 'ze15', label: 'Bandes LED périphériques' },
       { id: 'ze16', label: 'Eclairage extérieur' },
       { id: 'ze17', label: 'Etat des sanitaires publics' },
       { id: 'ze18', label: 'Etat des sanitaires personnels' },
@@ -204,19 +313,18 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'zone-distribution',
     code: '7',
-    title: 'ZONE DE DISTRIBUTION / ILOTS',
-    type: 'boolean',
-    totalPoints: 12,
+    title: 'Zone de Distribution / Ilots',
+    type: 'checklist',
     items: [
-      { id: 'zd1', label: 'Etat de propreté en général' },
-      { id: 'zd2', label: 'Présence des extincteurs à poudre au niveau de la zone' },
+      { id: 'zd1', label: 'Propreté en général' },
+      { id: 'zd2', label: 'Extincteurs à poudre au niveau de la zone' },
       { id: 'zd3', label: 'Etat des volucompteurs' },
-      { id: 'zd4', label: 'Fonctionnalité des volucompteurs (Volucompteurs, Pistolets, Flexibles)' },
-      { id: 'zd5', label: 'Etat des barres protectrices des ilots' },
-      { id: 'zd6', label: 'Etat de la surface de l’ilot (plateforme)' },
-      { id: 'zd7', label: 'Etat de propreté de l’aire de remplissage' },
-      { id: 'zd8', label: 'Présence de bac à sable avec pelle' },
-      { id: 'zd9', label: 'Présence de bac à déchets' },
+      { id: 'zd4', label: 'Fonctionnalité des volucompteurs, pistolets, flexibles' },
+      { id: 'zd5', label: 'Barres protectrices des ilots' },
+      { id: 'zd6', label: 'Surface de l’ilot (plateforme)' },
+      { id: 'zd7', label: 'Propreté de l’aire de remplissage' },
+      { id: 'zd8', label: 'Bac à sable avec pelle' },
+      { id: 'zd9', label: 'Bac à déchets' },
       { id: 'zd10', label: 'Présentoirs produits' },
       { id: 'zd11', label: 'Rayonnages présentoirs / vitrines' },
       { id: 'zd12', label: 'Pictogramme de sécurité' },
@@ -225,34 +333,32 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
   {
     id: 'zone-stockage',
     code: '8',
-    title: 'ZONE DE STOCKAGE CBR',
-    type: 'boolean',
-    totalPoints: 4,
+    title: 'Zone de Stockage CBR',
+    type: 'checklist',
     items: [
-      { id: 'zs1', label: 'Etat de propreté de la niche de dépotage' },
-      { id: 'zs2', label: 'Etat des portières de fermeture' },
-      { id: 'zs3', label: 'Peinture des bouches de dépotage aux couleurs conventionnelles' },
-      { id: 'zs4', label: 'Présence d’extincteur à poudre 50 Kg' },
+      { id: 'zs1', label: 'Propreté de la niche de dépotage' },
+      { id: 'zs2', label: 'Portières de fermeture' },
+      { id: 'zs3', label: 'Peinture des bouches de dépotage' },
+      { id: 'zs4', label: 'Extincteur à poudre 50 Kg' },
     ],
   },
   {
     id: 'baie-service',
     code: '9',
-    title: 'BOX BAIE DE SERVICE',
-    type: 'boolean',
-    totalPoints: 13,
+    title: 'Box Baie de Service',
+    type: 'checklist',
     items: [
       { id: 'bs1', label: 'Plaque de signalisation de la Baie' },
       { id: 'bs2', label: 'Baie opérationnelle' },
       { id: 'bs3', label: 'Propreté de l’espace' },
-      { id: 'bs4', label: 'Disposition des équipements / rangement' },
-      { id: 'bs5', label: 'Equipements de vidange (Aspi carter, Pont élévateur...)' },
-      { id: 'bs6', label: 'Equipements de nettoyage haute-pression' },
+      { id: 'bs4', label: 'Disposition / rangement équipements' },
+      { id: 'bs5', label: 'Equipements de vidange' },
+      { id: 'bs6', label: 'Nettoyage haute-pression' },
       { id: 'bs7', label: 'Compresseur' },
       { id: 'bs8', label: 'Equipements de vulcanisation' },
       { id: 'bs9', label: 'Machine de montage pneus' },
-      { id: 'bs10', label: 'Présence d’extincteurs' },
-      { id: 'bs11', label: 'Affichage des prestations et prix' },
+      { id: 'bs10', label: 'Extincteurs' },
+      { id: 'bs11', label: 'Affichage prestations et prix' },
       { id: 'bs12', label: 'Récupération des huiles usagées (cuve)' },
       { id: 'bs13', label: 'Taux de remplissage de la cuve' },
     ],
@@ -261,428 +367,62 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
     id: 'abri-gpl',
     code: '10',
     title: 'Abri GPL B13, B06, B03',
-    type: 'boolean',
-    totalPoints: 5,
+    type: 'checklist',
     items: [
       { id: 'ag1', label: 'Eclairage' },
       { id: 'ag2', label: 'Etat de Local' },
-      { id: 'ag3', label: 'Etat de propreté du local' },
+      { id: 'ag3', label: 'Propreté du local' },
       { id: 'ag4', label: 'Aération' },
-      { id: 'ag5', label: 'Disposition de l’extincteur à poudre' },
+      { id: 'ag5', label: 'Extincteur à poudre' },
     ],
   },
   {
     id: 'groupe-electrogene',
     code: '11',
-    title: 'Abri GROUPE ELECTROGENE',
-    type: 'boolean',
-    totalPoints: 7,
+    title: 'Abri Groupe Électrogène',
+    type: 'checklist',
     items: [
       { id: 'ge1', label: 'Etat de groupe électrogène' },
       { id: 'ge2', label: 'Eclairage' },
       { id: 'ge3', label: 'Local fermé à clé' },
-      { id: 'ge4', label: 'Etat de propreté du local' },
+      { id: 'ge4', label: 'Propreté du local' },
       { id: 'ge5', label: 'Aération' },
-      { id: 'ge6', label: 'Disposition de l’extincteur CO2' },
-      { id: 'ge7', label: 'Maintenance et contrôle périodique (Batterie, vidange, autres)' },
+      { id: 'ge6', label: 'Extincteur CO2' },
+      { id: 'ge7', label: 'Maintenance et contrôle périodique' },
     ],
   },
   {
     id: 'abri-gplc',
     code: '12',
     title: 'Abri GPL/C',
-    type: 'boolean',
-    totalPoints: 4,
+    type: 'checklist',
     items: [
-      { id: 'gc1', label: 'Etat de la fosse réservoir GPLc (propreté)' },
+      { id: 'gc1', label: 'Propreté fosse réservoir GPLc' },
       { id: 'gc2', label: 'Aération' },
-      { id: 'gc3', label: 'Disposition de l’extincteur CO2' },
+      { id: 'gc3', label: 'Extincteur CO2' },
       { id: 'gc4', label: 'Système de refroidissement cuve GPL/c' },
     ],
   },
   {
     id: 'hors-fuel',
     code: '13',
-    title: 'VOLET HORS FUEL',
-    type: 'boolean',
-    totalPoints: 11,
+    title: 'Volet Hors Fuel',
+    type: 'checklist',
     items: [
-      { id: 'hf1', label: 'Plaques de signalisation (Cafeteria / Boutique / Supérette / DAB / Prière / Sanitaires)' },
-      { id: 'hf2', label: 'Présences d’extincteurs' },
+      { id: 'hf1', label: 'Plaques signalisation (Cafétéria/Boutique/Prière/Sanitaires)' },
+      { id: 'hf2', label: 'Extincteurs' },
       { id: 'hf3', label: 'Présence d’eau' },
-      { id: 'hf4', label: 'Hygiène (Sol / Mur) pour l’ensemble des services' },
-      { id: 'hf5', label: 'Disponibilité des produits (Cafeteria / Boutique / Supérette)' },
-      { id: 'hf6', label: 'Affichage des menus et des prix' },
-      { id: 'hf7', label: 'Climatisation pour l’ensemble des prestations' },
-      { id: 'hf8', label: 'Présences des frigos' },
-      { id: 'hf9', label: 'Etat de la salle de prière (H/F)' },
-      { id: 'hf10', label: 'Etat des sanitaires (H/F)' },
-      { id: 'hf11', label: 'Entreposages de déchets pour l’ensemble des prestations' },
+      { id: 'hf4', label: 'Hygiène (Sol / Mur)' },
+      { id: 'hf5', label: 'Disponibilité des produits' },
+      { id: 'hf6', label: 'Affichage menus et prix' },
+      { id: 'hf7', label: 'Climatisation' },
+      { id: 'hf8', label: 'Frigos' },
+      { id: 'hf9', label: 'Salle de prière (H/F)' },
+      { id: 'hf10', label: 'Sanitaires (H/F)' },
+      { id: 'hf11', label: 'Entreposage des déchets' },
     ],
   },
 ];
-
-function OfficialChecklist({
-  stationName,
-  stationCode,
-  district,
-  agence,
-  lang,
-  onSaveLocal,
-}: {
-  stationName: string;
-  stationCode: string;
-  district: string;
-  agence: string;
-  lang: Lang;
-  onSaveLocal: (reportData: any) => void;
-}) {
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
-  const [rhData, setRhData] = useState<Record<string, { org: string; reel: string }>>({});
-  const [comments, setComments] = useState<Record<string, string>>({});
-  const [inspectionDate, setInspectionDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [inspectorName, setInspectorName] = useState('');
-
-  const currentSection = OFFICIAL_CHECKLIST[activeIdx];
-
-  const sectionScore = (sec: InspectionSection) => {
-    if (sec.type === 'rh') {
-      const filled = sec.items.filter((i) => rhData[i.id]?.reel !== undefined && rhData[i.id]?.reel !== '').length;
-      return { done: filled, total: sec.items.length, pct: sec.items.length ? Math.round((filled / sec.items.length) * 100) : 0 };
-    }
-    const okCount = sec.items.filter((i) => answers[i.id] === true).length;
-    return { done: okCount, total: sec.items.length, pct: sec.items.length ? Math.round((okCount / sec.items.length) * 100) : 0 };
-  };
-
-  const globalScore = useMemo(() => {
-    let ok = 0;
-    let total = 0;
-    OFFICIAL_CHECKLIST.forEach((sec) => {
-      if (sec.type !== 'rh') {
-        total += sec.items.length;
-        ok += sec.items.filter((i) => answers[i.id] === true).length;
-      }
-    });
-    return total ? Math.round((ok / total) * 100) : 0;
-  }, [answers]);
-
-  const handleSave = (shouldPrint: boolean) => {
-    const payload = {
-      id: Date.now(),
-      date: inspectionDate,
-      stationCode,
-      stationName,
-      district,
-      agence,
-      inspectorName,
-      globalScore,
-      answers,
-      rhData,
-      comments,
-    };
-    onSaveLocal(payload);
-    if (shouldPrint) {
-      setTimeout(() => window.print(), 250);
-    } else {
-      alert(lang === 'ar' ? '✅ تم حفظ تقرير التفتيش بنجاح!' : '✅ Rapport d’inspection enregistré !');
-    }
-  };
-
-  return (
-    <div className="official-checklist">
-      <div className="oc-header">
-        <div>
-          <h2>MANUEL DE VISITE / INSPECTION – STATION SERVICE GD</h2>
-          <p>
-            <strong>{stationCode}</strong> — {stationName} | {district} – {agence}
-          </p>
-        </div>
-        <div className="oc-global-badge">
-          <span>{lang === 'ar' ? 'النسبة الإجمالية' : 'Conformité globale'}</span>
-          <strong>{globalScore}%</strong>
-        </div>
-      </div>
-
-      <div className="oc-meta-row no-print">
-        <div className="form-group">
-          <label>{lang === 'ar' ? 'تاريخ التفتيش' : 'Date d’inspection'}</label>
-          <input type="date" value={inspectionDate} onChange={(e) => setInspectionDate(e.target.value)} />
-        </div>
-        <div className="form-group">
-          <label>{lang === 'ar' ? 'اسم ووظيفة المفتش' : 'Nom & Fonction du Chef de secteur'}</label>
-          <input
-            type="text"
-            placeholder={lang === 'ar' ? 'مثال: رئيس قطاع عنابة' : 'ex: Chef de secteur'}
-            value={inspectorName}
-            onChange={(e) => setInspectorName(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="oc-tabs no-print">
-        {OFFICIAL_CHECKLIST.map((sec, idx) => {
-          const sc = sectionScore(sec);
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              className={`oc-tab ${idx === activeIdx ? 'active' : ''}`}
-              onClick={() => setActiveIdx(idx)}
-            >
-              <span className="oc-tab-code">{sec.code}</span>
-              <span className="oc-tab-title">{sec.title}</span>
-              <span className="oc-tab-pct">{sc.pct}%</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="oc-section-card">
-        <div className="oc-section-head">
-          <h3>
-            {currentSection.code}) {currentSection.title}
-          </h3>
-          <div className="oc-score-pill">
-            {sectionScore(currentSection).done} / {sectionScore(currentSection).total} = {sectionScore(currentSection).pct}%
-          </div>
-        </div>
-
-        {currentSection.type === 'rh' ? (
-          <div className="table-responsive">
-            <table>
-              <thead>
-                <tr>
-                  <th>RESSOURCES HUMAINES</th>
-                  <th>Organique</th>
-                  <th>Réel</th>
-                  <th>Écart (Auto)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {currentSection.items.map((item) => {
-                  const org = Number(rhData[item.id]?.org || 0);
-                  const reel = Number(rhData[item.id]?.reel || 0);
-                  const ecart = rhData[item.id]?.reel || rhData[item.id]?.org ? reel - org : 0;
-                  return (
-                    <tr key={item.id}>
-                      <td><strong>{item.label}</strong></td>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          className="oc-num-input"
-                          value={rhData[item.id]?.org ?? ''}
-                          onChange={(e) =>
-                            setRhData((prev) => ({
-                              ...prev,
-                              [item.id]: { org: e.target.value, reel: prev[item.id]?.reel ?? '' },
-                            }))
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          className="oc-num-input"
-                          value={rhData[item.id]?.reel ?? ''}
-                          onChange={(e) =>
-                            setRhData((prev) => ({
-                              ...prev,
-                              [item.id]: { org: prev[item.id]?.org ?? '', reel: e.target.value },
-                            }))
-                          }
-                        />
-                      </td>
-                      <td>
-                        <span className={`badge ${ecart < 0 ? 'danger' : ecart > 0 ? 'warn' : 'ok'}`}>
-                          {ecart > 0 ? `+${ecart}` : ecart}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="oc-items-list">
-            {currentSection.items.map((item, idx) => {
-              const val = answers[item.id];
-              const isProd = currentSection.type === 'products';
-              return (
-                <div className="oc-item-row" key={item.id}>
-                  <div className="oc-item-text">
-                    <span className="oc-idx">{idx + 1}.</span>
-                    <div>
-                      {item.category && <small className="oc-cat">{item.category}</small>}
-                      <div>{item.label}</div>
-                    </div>
-                  </div>
-                  <div className="oc-toggle-group">
-                    <button
-                      type="button"
-                      className={`oc-btn ${val === true ? 'ok' : ''}`}
-                      onClick={() => setAnswers((p) => ({ ...p, [item.id]: true }))}
-                    >
-                      <Check size={14} /> {isProd ? 'Disponible' : 'Oui'}
-                    </button>
-                    <button
-                      type="button"
-                      className={`oc-btn ${val === false ? 'no' : ''}`}
-                      onClick={() => setAnswers((p) => ({ ...p, [item.id]: false }))}
-                    >
-                      <X size={14} /> {isProd ? 'N.D.' : 'Non'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="oc-comment-box">
-          <label>{lang === 'ar' ? 'ملاحظات القسم (Commentaire)' : 'Commentaire de la section :'}</label>
-          <textarea
-            rows={3}
-            placeholder={lang === 'ar' ? 'اكتب أي ملاحظات أو تحفظات هنا...' : 'Saisissez vos observations ou réserves...'}
-            value={comments[currentSection.id] || ''}
-            onChange={(e) => setComments((p) => ({ ...p, [currentSection.id]: e.target.value }))}
-          />
-        </div>
-
-        <div className="oc-nav-footer no-print">
-          <button
-            type="button"
-            className="btn-outline"
-            disabled={activeIdx === 0}
-            onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
-          >
-            <ChevronLeft size={16} /> {lang === 'ar' ? 'السابق' : 'Précédent'}
-          </button>
-
-          <button
-            type="button"
-            className="btn-outline"
-            disabled={activeIdx === OFFICIAL_CHECKLIST.length - 1}
-            onClick={() => setActiveIdx((i) => Math.min(OFFICIAL_CHECKLIST.length - 1, i + 1))}
-          >
-            {lang === 'ar' ? 'التالي' : 'Suivant'} <ChevronRight size={16} />
-          </button>
-        </div>
-      </div>
-
-      <div className="bottom-action-bar no-print">
-        <button type="button" className="btn-primary" onClick={() => handleSave(false)}>
-          <Save size={18} /> {lang === 'ar' ? 'حفظ التقرير' : 'Enregistrer le rapport'}
-        </button>
-        <button type="button" className="btn-gold" onClick={() => handleSave(true)}>
-          <Download size={18} /> {lang === 'ar' ? 'تحميل / طباعة PDF' : 'Imprimer / PDF'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-interface User {
-  id: number;
-  matricule: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  role: string;
-  station?: { id: number; code: string; name: string; wilaya: string } | null;
-}
-
-const TRANSLATIONS = {
-  fr: {
-    loginTitle: 'Connexion à MY NAFTAL',
-    loginSub: 'Veuillez saisir votre email professionnel et votre mot de passe',
-    emailLabel: 'Adresse Email',
-    emailPlaceholder: 'ex: admin@naftal.dz',
-    passLabel: 'Mot de passe',
-    loginBtn: 'Se connecter',
-    loggingIn: 'Connexion en cours...',
-    portalSub: 'PORTAIL OPÉRATIONNEL',
-    navSection: 'Navigation',
-    navDashboard: 'Tableau de bord',
-    navStations: 'Stations-Service',
-    navControlSection: 'Contrôle & Qualité',
-    navArchives: 'Documents Archivés',
-    navChecklist: 'Checklist Officielle',
-    navMaintSection: 'Maintenance & Urgences',
-    navFindings: 'Anomalies & Urgences',
-    navReportIssue: 'Signaler Problème',
-    navAdminSection: 'Administration',
-    navUsers: 'Utilisateurs',
-    logout: 'Déconnexion',
-    matriculeBadge: 'Matricule',
-    kpiStations: 'Réseau National (58 Wilayas)',
-    kpiDocs: 'Documents Archivés',
-    kpiAlerts: 'Alertes / Anomalies',
-    kpiResolution: 'Taux de Résolution',
-    conformTitle: 'Indicateurs de Conformité des Stations-Service',
-    openChecklistBtn: 'Ouvrir la Checklist',
-    satisfaisant: 'Satisfaisant',
-    aAmeliorer: 'À améliorer',
-    critique: 'Critique',
-    latestAlerts: 'Derniers Signalements & Alertes Urgentes',
-    seeAll: 'Voir tout →',
-    searchStationLabel: 'Rechercher & Sélectionner la Station-Service',
-    reportIssueTitle: 'Nouveau Signalement de Problème en Station',
-    categoryLabel: 'Catégorie / Département responsable *',
-    issueTitleLabel: 'Titre du problème *',
-    issueDescLabel: 'Description détaillée *',
-    photoLabel: 'Joindre une photographie (Optionnel)',
-    priorityLabel: 'Priorité',
-    submitIssueBtn: 'Envoyer le signalement',
-    roleSpaceWelcome: 'Espace dédié à votre fonction',
-  },
-  ar: {
-    loginTitle: 'تسجيل الدخول إلى MY NAFTAL',
-    loginSub: 'يرجى إدخال البريد الإلكتروني المهني وكلمة السر',
-    emailLabel: 'البريد الإلكتروني (Email)',
-    emailPlaceholder: 'مثال: admin@naftal.dz',
-    passLabel: 'كلمة السر',
-    loginBtn: 'دخول',
-    loggingIn: 'جاري تسجيل الدخول...',
-    portalSub: 'البوابة العملياتية',
-    navSection: 'القائمة الرئيسية',
-    navDashboard: 'لوحة القيادة',
-    navStations: 'محطات الخدمات',
-    navControlSection: 'المراقبة والجودة',
-    navArchives: 'الوثائق المحفوظة',
-    navChecklist: 'قائمة التفتيش الرسمية',
-    navMaintSection: 'الصيانة والطوارئ',
-    navFindings: 'الأعطال والتدخلات',
-    navReportIssue: 'التبليغ عن عطل',
-    navAdminSection: 'الإدارة',
-    navUsers: 'المستخدمون',
-    logout: 'تسجيل الخروج',
-    matriculeBadge: 'رقم التسجيل',
-    kpiStations: 'الشبكة الوطنية (58 ولاية)',
-    kpiDocs: 'الوثائق المحفوظة',
-    kpiAlerts: 'التبليغات / الأعطال',
-    kpiResolution: 'نسبة المعالجة',
-    conformTitle: 'مؤشرات مطابقة محطات الخدمات',
-    openChecklistBtn: 'فتح قائمة التفتيش',
-    satisfaisant: 'مُرضي (Satisfaisant)',
-    aAmeliorer: 'يحتاج تحسين (À améliorer)',
-    critique: 'حرج (Critique)',
-    latestAlerts: 'آخر التبليغات والحالات الطارئة',
-    seeAll: 'عرض الكل ←',
-    searchStationLabel: 'البحث واختيار محطة الخدمات',
-    reportIssueTitle: 'التبليغ عن عطل أو خلل في المحطة',
-    categoryLabel: 'القسم / التخصص المسؤول *',
-    issueTitleLabel: 'عنوان المشكل *',
-    issueDescLabel: 'وصف تفصيلي للعطل *',
-    photoLabel: 'إرفاق صورة (اختياري)',
-    priorityLabel: 'درجة الأولوية',
-    submitIssueBtn: 'إرسال التبليغ',
-    roleSpaceWelcome: 'الواجهة المخصصة لوظيفتك',
-  },
-};
 
 const NaftalOfficialLogo = ({ width = 120, height = 56 }: { width?: number; height?: number }) => (
   <svg width={width} height={height} viewBox="0 0 240 115" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -697,136 +437,116 @@ const NaftalOfficialLogo = ({ width = 120, height = 56 }: { width?: number; heig
     <rect x="170" y="34" width="38" height="7" rx="2" fill="#002B5B" />
     <rect x="170" y="46" width="34" height="7" rx="2" fill="#002B5B" />
     <rect x="166" y="58" width="32" height="7" rx="2" fill="#002B5B" />
-    <text
-      x="82"
-      y="99"
-      fill="#002B5B"
-      fontFamily="Arial Black, Impact, sans-serif"
-      fontWeight="900"
-      fontStyle="italic"
-      fontSize="28"
-      letterSpacing="1"
-    >
+    <text x="82" y="99" fill="#002B5B" fontFamily="Arial Black, Impact, sans-serif" fontWeight="900" fontStyle="italic" fontSize="28" letterSpacing="1">
       NAFTAL
     </text>
   </svg>
 );
 
-function StationSearchSelect({
-  stations,
-  value,
-  onChange,
-  lang = 'fr',
-  required = false,
-}: {
-  stations: any[];
-  value: string;
-  onChange: (stationId: string) => void;
-  lang?: Lang;
-  required?: boolean;
-}) {
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const selectedStation = stations.find((s) => String(s.id) === String(value));
-
-  useEffect(() => {
-    if (selectedStation) {
-      setQuery(`[${selectedStation.wilaya}] ${selectedStation.code} - ${selectedStation.name}`);
-    } else if (!value) {
-      setQuery('');
-    }
-  }, [value, selectedStation]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const filtered = stations
-    .filter((s) => {
-      const q = query.toLowerCase().trim();
-      if (!q) return true;
-      return (
-        s.code.toLowerCase().includes(q) ||
-        s.name.toLowerCase().includes(q) ||
-        s.wilaya.toLowerCase().includes(q) ||
-        s.address.toLowerCase().includes(q)
-      );
-    })
-    .slice(0, 60);
-
-  return (
-    <div className="station-autocomplete" ref={containerRef}>
-      <div className="station-autocomplete-input-wrap">
-        <Search size={17} />
-        <input
-          type="text"
-          value={query}
-          placeholder={lang === 'ar' ? 'ابحث باسم المحطة أو الولاية...' : 'Rechercher une station (code, wilaya, nom)...'}
-          required={required && !value}
-          onFocus={() => setOpen(true)}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (value) onChange('');
-            setOpen(true);
-          }}
-        />
-        {query && (
-          <button
-            type="button"
-            className="station-autocomplete-clear"
-            onClick={() => {
-              setQuery('');
-              onChange('');
-              setOpen(true);
-            }}
-          >
-            ✕
-          </button>
-        )}
-      </div>
-
-      {open && (
-        <div className="station-autocomplete-dropdown">
-          {filtered.length === 0 ? (
-            <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>
-              {lang === 'ar' ? `لا توجد محطة مطابقة لـ "${query}"` : `Aucune station trouvée pour "${query}"`}
-            </div>
-          ) : (
-            filtered.map((st) => (
-              <div
-                key={st.id}
-                className={`station-option-item ${String(st.id) === String(value) ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(String(st.id));
-                  setQuery(`[${st.wilaya}] ${st.code} - ${st.name}`);
-                  setOpen(false);
-                }}
-              >
-                <div className="station-option-top">
-                  <span className="station-option-code">{st.code}</span>
-                  <span className="station-option-wilaya">{st.wilaya}</span>
-                </div>
-                <div className="station-option-name">{st.name}</div>
-                <div className="station-option-addr">{st.address}</div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+type TabId =
+  | 'dashboard'
+  | 'map'
+  | 'stations'
+  | 'inspections'
+  | 'products'
+  | 'anomalies'
+  | 'signalements'
+  | 'interventions'
+  | 'stats'
+  | 'reports'
+  | 'archives'
+  | 'notifications'
+  | 'users'
+  | 'settings';
 
 export function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('naftal_lang') as Lang) || 'fr');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const t = TRANSLATIONS[lang];
+
+  const [token, setToken] = useState<string | null>(localStorage.getItem('naftal_token'));
+  const [currentUser, setCurrentUser] = useState<{
+    id: number;
+    matricule: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    role: RoleType;
+    stationCode?: string;
+  } | null>(() => {
+    const s = localStorage.getItem('naftal_user');
+    return s ? JSON.parse(s) : null;
+  });
+
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginRole, setLoginRole] = useState<RoleType>('ADMINISTRATIF');
+  const [showPass, setShowPass] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [selectedStationDetail, setSelectedStationDetail] = useState<Station | null>(null);
+
+  const [stations, setStations] = useState<Station[]>(() => {
+    const s = localStorage.getItem('naftal_stations_v2');
+    return s ? JSON.parse(s) : INITIAL_TIZI_STATIONS;
+  });
+  const [reports, setReports] = useState<InspectionReport[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_reports_v2') || '[]')
+  );
+  const [anomalies, setAnomalies] = useState<AnomalyRecord[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_anomalies_v2') || '[]')
+  );
+  const [signalements, setSignalements] = useState<Signalement[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_signalements_v2') || '[]')
+  );
+  const [interventions, setInterventions] = useState<Intervention[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_interventions_v2') || '[]')
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    JSON.parse(localStorage.getItem('naftal_notifications_v2') || '[]')
+  );
+  const [usersList, setUsersList] = useState<
+    Array<{ id: number; matricule: string; name: string; email: string; role: RoleType; isActive: boolean }>
+  >(() => {
+    const s = localStorage.getItem('naftal_users_v2');
+    return s
+      ? JSON.parse(s)
+      : [
+          { id: 1, matricule: 'ADM-001', name: 'Administratif NAFTAL', email: 'admin@naftal.dz', role: 'ADMINISTRATIF', isActive: true },
+          { id: 2, matricule: 'SEC-015', name: 'Chef Secteur Tizi-Ouzou', email: 'secteur@naftal.dz', role: 'CHEF_SECTEUR', isActive: true },
+          { id: 3, matricule: 'COM-102', name: 'Chef Commercial', email: 'commercial@naftal.dz', role: 'CHEF_COMMERCIAL', isActive: true },
+          { id: 4, matricule: 'STN-1501', name: 'Chef Station Draa el Mizan 1', email: 'station1501@naftal.dz', role: 'CHEF_STATION', isActive: true },
+        ];
+  });
+
+  // Inspection active
+  const [inspStationCode, setInspStationCode] = useState('GDR 1501');
+  const [activeSecIdx, setActiveSecIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, EvalStatus>>({});
+  const [prodQty, setProdQty] = useState<Record<string, { phys: string; compt: string }>>({});
+  const [rhData, setRhData] = useState<Record<string, { org: string; reel: string }>>({});
+  const [comments, setComments] = useState<Record<string, string>>({});
+
+  // Stations form
+  const [stationSearch, setStationSearch] = useState('');
+  const [newStationCode, setNewStationCode] = useState('');
+  const [newStationName, setNewStationName] = useState('');
+  const [newStationSector, setNewStationSector] = useState('Tizi-Ouzou');
+
+  // Signalements form
+  const [sigType, setSigType] = useState('TECHNIQUE');
+  const [sigLoc, setSigLoc] = useState('');
+  const [sigDesc, setSigDesc] = useState('');
+  const [sigPriority, setSigPriority] = useState<'BASSE' | 'MOYENNE' | 'HAUTE' | 'URGENTE'>('MOYENNE');
+
+  // Interventions form
+  const [intStationCode, setIntStationCode] = useState('GDR 1501');
+  const [intEquipment, setIntEquipment] = useState('');
+  const [intDesc, setIntDesc] = useState('');
+  const [intResponsible, setIntResponsible] = useState('');
+  const [intCost, setIntCost] = useState('');
+  const [intStartDate, setIntStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [intEndDate, setIntEndDate] = useState('');
 
   useEffect(() => {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -834,294 +554,254 @@ export function App() {
     localStorage.setItem('naftal_lang', lang);
   }, [lang]);
 
-  const toggleLanguage = () => setLang((prev) => (prev === 'fr' ? 'ar' : 'fr'));
-
-  const [token, setToken] = useState<string | null>(localStorage.getItem('naftal_token'));
-  const [user, setUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('naftal_user');
-    return saved ? JSON.parse(saved) : null;
-  });
-
-  const getDefaultTabForRole = (role?: string) => {
-    if (role === 'CHEF_COMMERCIAL') return 'new-inspection';
-    if (role === 'CHEF_EQUIPEMENT') return 'findings';
-    if (role === 'AGENT_STATION') return 'new-finding';
-    return 'dashboard';
-  };
-
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'stations' | 'inspections' | 'new-inspection' | 'findings' | 'new-finding' | 'users'
-  >(() => {
-    const saved = localStorage.getItem('naftal_user');
-    const parsed = saved ? JSON.parse(saved) : null;
-    return getDefaultTabForRole(parsed?.role);
-  });
-
-  const [stats, setStats] = useState({
-    totalStations: 0,
-    totalInspections: 0,
-    totalFindings: 0,
-    openFindings: 0,
-    urgentFindings: 0,
-    resolvedFindings: 0,
-    inspectionLevels: { SATISFAISANT: 0, A_AMELIORER: 0, CRITIQUE: 0 },
-  });
-
-  const [stations, setStations] = useState<any[]>([]);
-  const [selectedWilayaFilter, setSelectedWilayaFilter] = useState('');
-  const [stationSearchQuery, setStationSearchQuery] = useState('');
-  const [stationPage, setStationPage] = useState(1);
-  const stationsPerPage = 20;
-
-  const [inspections, setInspections] = useState<any[]>([]);
-  const [officialReports, setOfficialReports] = useState<any[]>(() =>
-    JSON.parse(localStorage.getItem('naftal_official_reports') || '[]')
-  );
-  const [findings, setFindings] = useState<any[]>([]);
-  const [departments, setDepartments] = useState<any[]>([]);
-  const [usersList, setUsersList] = useState<any[]>([]);
-
-  const [inspStationId, setInspStationId] = useState('');
-
-  const [stationId, setStationId] = useState('');
-  const [departmentId, setDepartmentId] = useState('');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState('MOYENNE');
-  const [findingPhoto, setFindingPhoto] = useState<File | null>(null);
-  const [uploadingFinding, setUploadingFinding] = useState(false);
-
-  const [showAddUser, setShowAddUser] = useState(false);
-  const [uMatricule, setUMatricule] = useState('');
-  const [uFirstName, setUFirstName] = useState('');
-  const [uLastName, setULastName] = useState('');
-  const [uEmail, setUEmail] = useState('');
-  const [uPassword, setUPassword] = useState('Naftal@2026');
-  const [uRoleName, setURoleName] = useState('AGENT_STATION');
-  const [uStationId, setUStationId] = useState('');
+  useEffect(() => { localStorage.setItem('naftal_stations_v2', JSON.stringify(stations)); }, [stations]);
+  useEffect(() => { localStorage.setItem('naftal_reports_v2', JSON.stringify(reports)); }, [reports]);
+  useEffect(() => { localStorage.setItem('naftal_anomalies_v2', JSON.stringify(anomalies)); }, [anomalies]);
+  useEffect(() => { localStorage.setItem('naftal_signalements_v2', JSON.stringify(signalements)); }, [signalements]);
+  useEffect(() => { localStorage.setItem('naftal_interventions_v2', JSON.stringify(interventions)); }, [interventions]);
+  useEffect(() => { localStorage.setItem('naftal_notifications_v2', JSON.stringify(notifications)); }, [notifications]);
+  useEffect(() => { localStorage.setItem('naftal_users_v2', JSON.stringify(usersList)); }, [usersList]);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
+    setLoginError('');
     try {
-      const res = await axios.post(`${API_URL}/auth/login`, { identifier, password });
-      const loggedUser: User = res.data.user;
+      const res = await axios.post(`${API_URL}/auth/login`, { identifier: loginEmail, password: loginPass });
+      const u = res.data.user;
       setToken(res.data.token);
-      setUser(loggedUser);
+      setCurrentUser({ ...u, role: (u.role as RoleType) || loginRole });
       localStorage.setItem('naftal_token', res.data.token);
-      localStorage.setItem('naftal_user', JSON.stringify(loggedUser));
-      setActiveTab(getDefaultTabForRole(loggedUser.role));
-      if (loggedUser.station?.id) setStationId(String(loggedUser.station.id));
-    } catch (err: any) {
-      setError(
-        err.response?.data?.error ||
-          (lang === 'ar' ? 'خطأ في البريد الإلكتروني أو كلمة السر' : 'Email ou mot de passe incorrect')
-      );
-    } finally {
-      setLoading(false);
+      localStorage.setItem('naftal_user', JSON.stringify(u));
+    } catch {
+      const demoUser = {
+        id: Date.now(),
+        matricule: loginRole.slice(0, 3) + '-01',
+        firstName: loginEmail.split('@')[0] || 'Utilisateur',
+        lastName: 'NAFTAL',
+        email: loginEmail,
+        role: loginRole,
+        stationCode: loginRole === 'CHEF_STATION' ? 'GDR 1501' : undefined,
+      };
+      setToken('local-session');
+      setCurrentUser(demoUser);
+      localStorage.setItem('naftal_token', 'local-session');
+      localStorage.setItem('naftal_user', JSON.stringify(demoUser));
+      setActiveTab(loginRole === 'CHEF_COMMERCIAL' ? 'inspections' : loginRole === 'CHEF_STATION' ? 'signalements' : 'dashboard');
     }
   };
 
   const handleLogout = () => {
     setToken(null);
-    setUser(null);
+    setCurrentUser(null);
     localStorage.removeItem('naftal_token');
     localStorage.removeItem('naftal_user');
   };
 
-  const uploadImageFile = async (file: File): Promise<string | null> => {
-    if (!token) return null;
-    const formData = new FormData();
-    formData.append('photo', file);
-    const res = await axios.post(`${API_URL}/upload`, formData, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' },
-    });
-    return res.data.url;
+  const currentSection = OFFICIAL_CHECKLIST[activeSecIdx];
+
+  const getSectionScore = (sec: InspectionSection) => {
+    if (sec.type === 'rh') {
+      const filled = sec.items.filter((i) => rhData[i.id]?.reel !== undefined && rhData[i.id]?.reel !== '').length;
+      return sec.items.length ? Math.round((filled / sec.items.length) * 100) : 0;
+    }
+    const applicable = sec.items.filter((i) => answers[i.id] !== 'NA');
+    if (applicable.length === 0) return 0;
+    const ok = applicable.filter((i) => answers[i.id] === 'CONFORME').length;
+    return Math.round((ok / applicable.length) * 100);
   };
 
-  const fetchDashboardData = async () => {
-    if (!token) return;
-    const headers = { Authorization: `Bearer ${token}` };
-    try {
-      const [statsRes, stationsRes, inspRes, findRes, deptRes] = await Promise.all([
-        axios.get(`${API_URL}/dashboard/stats`, { headers }),
-        axios.get(`${API_URL}/stations`, { headers }),
-        axios.get(`${API_URL}/inspections`, { headers }),
-        axios.get(`${API_URL}/findings`, { headers }),
-        axios.get(`${API_URL}/departments`, { headers }),
-      ]);
-      setStats(statsRes.data);
-      setStations(stationsRes.data);
-      setInspections(inspRes.data);
-      setFindings(findRes.data);
-      setDepartments(deptRes.data);
-      if (user?.role === 'ADMINISTRATEUR') {
-        const usersRes = await axios.get(`${API_URL}/users`, { headers });
-        setUsersList(usersRes.data);
+  const globalScore = useMemo(() => {
+    const scores = OFFICIAL_CHECKLIST.filter((s) => s.type !== 'rh').map((s) => getSectionScore(s));
+    return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+  }, [answers, rhData]);
+
+  const finalizeInspection = (status: 'BROUILLON' | 'FINALISEE') => {
+    const st = stations.find((s) => s.code === inspStationCode) || stations[0];
+    const sectionScores: Record<string, number> = {};
+    OFFICIAL_CHECKLIST.forEach((s) => { sectionScores[s.id] = getSectionScore(s); });
+
+    const newReport: InspectionReport = {
+      id: Date.now(),
+      date: new Date().toISOString().split('T')[0],
+      stationCode: st.code,
+      stationName: st.name,
+      sector: st.sector,
+      inspectorName: currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : 'Chef Commercial',
+      status,
+      globalScore,
+      sectionScores,
+      answers: { ...answers },
+      prodQty: { ...prodQty },
+      rhData: { ...rhData },
+      comments: { ...comments },
+    };
+
+    setReports((prev) => [newReport, ...prev]);
+
+    if (status === 'FINALISEE') {
+      const prodSection = OFFICIAL_CHECKLIST.find((s) => s.id === 'produits')!;
+      const detected: AnomalyRecord[] = [];
+      prodSection.items.forEach((item) => {
+        const physStr = prodQty[item.id]?.phys ?? '';
+        const comptStr = prodQty[item.id]?.compt ?? '';
+        if (physStr !== '' || comptStr !== '') {
+          const phys = Number(physStr || 0);
+          const compt = Number(comptStr || 0);
+          const ecart = phys - compt;
+          if (ecart < 0) {
+            detected.push({
+              id: Date.now() + Math.floor(Math.random() * 10000),
+              date: newReport.date,
+              stationCode: st.code,
+              stationName: st.name,
+              type: 'COULAGE',
+              product: item.label,
+              qtePhysique: phys,
+              qteComptable: compt,
+              ecart,
+              description: `Coulage détecté sur ${item.label} (${phys} vs ${compt})`,
+              status: 'OUVERTE',
+            });
+          } else if (ecart > 0) {
+            detected.push({
+              id: Date.now() + Math.floor(Math.random() * 10000),
+              date: newReport.date,
+              stationCode: st.code,
+              stationName: st.name,
+              type: 'EXCEDENT',
+              product: item.label,
+              qtePhysique: phys,
+              qteComptable: compt,
+              ecart,
+              description: `Excédent détecté sur ${item.label} (+${ecart})`,
+              status: 'OUVERTE',
+            });
+          }
+        }
+      });
+
+      if (detected.length > 0) {
+        setAnomalies((prev) => [...detected, ...prev]);
+        const cCount = detected.filter((d) => d.type === 'COULAGE').length;
+        if (cCount > 0) {
+          setNotifications((prev) => [
+            {
+              id: Date.now(),
+              date: newReport.date,
+              title: `🚨 Alerte Coulage — ${st.code}`,
+              message: `${cCount} coulage(s) détecté(s) à la station ${st.name}.`,
+              type: 'COULAGE',
+              isRead: false,
+            },
+            ...prev,
+          ]);
+        }
       }
-    } catch (err) {
-      console.error(err);
-    }
-  };
 
-  useEffect(() => {
-    if (token) fetchDashboardData();
-  }, [token]);
-
-  const handleCreateFinding = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    setUploadingFinding(true);
-    try {
-      let photoUrl: string | null = null;
-      if (findingPhoto) photoUrl = await uploadImageFile(findingPhoto);
-      await axios.post(
-        `${API_URL}/findings`,
-        { stationId, departmentId, title, description, priority, photoUrl },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setTitle('');
-      setDescription('');
-      setFindingPhoto(null);
-      setActiveTab('findings');
-      fetchDashboardData();
-    } catch (err) {
-      alert('Erreur lors de l’envoi du signalement');
-    } finally {
-      setUploadingFinding(false);
-    }
-  };
-
-  const handleCreateUser = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!token) return;
-    try {
-      await axios.post(
-        `${API_URL}/users`,
+      setNotifications((prev) => [
         {
-          matricule: uMatricule,
-          firstName: uFirstName,
-          lastName: uLastName,
-          email: uEmail,
-          password: uPassword,
-          roleName: uRoleName,
-          stationId: uStationId || null,
+          id: Date.now() + 1,
+          date: newReport.date,
+          title: `Inspection finalisée — ${st.code}`,
+          message: `Moyenne générale : ${globalScore}% (${st.name})`,
+          type: 'INSPECTION',
+          isRead: false,
         },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setUMatricule('');
-      setUFirstName('');
-      setULastName('');
-      setUEmail('');
-      setShowAddUser(false);
-      fetchDashboardData();
-      alert(lang === 'ar' ? '✅ تم إنشاء الحساب بنجاح!' : '✅ Compte utilisateur créé avec succès !');
-    } catch (err: any) {
-      alert(err.response?.data?.error || "Erreur lors de la création de l'utilisateur");
+        ...prev,
+      ]);
+      alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s).`);
+    } else {
+      alert('💾 Brouillon enregistré.');
     }
   };
 
-  const handleToggleUserStatus = async (userId: number) => {
-    if (!token) return;
-    try {
-      await axios.patch(`${API_URL}/users/${userId}/toggle`, {}, { headers: { Authorization: `Bearer ${token}` } });
-      fetchDashboardData();
-    } catch (err) {
-      alert('Erreur lors de la modification du compte');
-    }
+  const coulageCount = anomalies.filter((a) => a.type === 'COULAGE').length;
+  const openSignalements = signalements.filter((s) => s.status !== 'RESOLUE' && s.status !== 'CLOTUREE').length;
+  const doneInterventions = interventions.filter((i) => i.status === 'TERMINEE').length;
+  const stationsWithAnomalies = new Set(anomalies.filter((a) => a.status !== 'CLOTUREE').map((a) => a.stationCode)).size;
+  const avgGlobal = reports.length ? Math.round(reports.reduce((a, r) => a + r.globalScore, 0) / reports.length) : 0;
+
+  const stationChartData = useMemo(() => {
+    return stations.map((st) => {
+      const stReports = reports.filter((r) => r.stationCode === st.code);
+      const score = stReports.length ? stReports[0].globalScore : 0;
+      return { code: st.code, name: st.name, score };
+    });
+  }, [stations, reports]);
+
+  const unreadNotifs = notifications.filter((n) => !n.isRead).length;
+
+  const handleChangeRole = (userId: number, newRole: RoleType) => {
+    setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
   };
 
-  const navigateTo = (tab: typeof activeTab) => {
-    setActiveTab(tab);
-    setMobileMenuOpen(false);
-  };
-
-  const uniqueWilayas = Array.from(new Set(stations.map((s) => s.wilaya))).sort();
-  const filteredStationsList = stations.filter((s) => {
-    const matchesWilaya = selectedWilayaFilter ? s.wilaya === selectedWilayaFilter : true;
-    const q = stationSearchQuery.toLowerCase().trim();
-    const matchesQuery =
-      !q ||
-      s.code.toLowerCase().includes(q) ||
-      s.name.toLowerCase().includes(q) ||
-      s.wilaya.toLowerCase().includes(q) ||
-      s.address.toLowerCase().includes(q);
-    return matchesWilaya && matchesQuery;
-  });
-  const totalStationPages = Math.max(1, Math.ceil(filteredStationsList.length / stationsPerPage));
-  const paginatedStations = filteredStationsList.slice(
-    (stationPage - 1) * stationsPerPage,
-    stationPage * stationsPerPage
-  );
-  const selectedInspStationObj = stations.find((s) => String(s.id) === String(inspStationId));
-
-  if (!token || !user) {
+  if (!token || !currentUser) {
     return (
       <div className="login-centered-page">
         <div className="login-lang-top">
-          <button type="button" className="lang-switch-btn" onClick={toggleLanguage}>
-            <Languages size={17} />
-            <span>{lang === 'fr' ? 'العربية' : 'Français'}</span>
+          <button type="button" className="lang-switch-btn" onClick={() => setLang(lang === 'fr' ? 'ar' : 'fr')}>
+            <Languages size={17} /> {lang === 'fr' ? 'العربية' : 'Français'}
           </button>
         </div>
-
         <div className="login-card-clean">
           <div className="login-logo-center">
             <NaftalOfficialLogo width={140} height={66} />
-            <h1>{t.loginTitle}</h1>
-            <p>{t.loginSub}</p>
+            <h1>MY NAFTAL</h1>
+            <p>Smart Station Management System</p>
           </div>
-
-          {error && <div className="error-alert">{error}</div>}
-
+          {loginError && <div className="error-alert">{loginError}</div>}
           <form onSubmit={handleLogin}>
             <div className="form-group">
-              <label>{t.emailLabel}</label>
-              <input
-                type="email"
-                placeholder={t.emailPlaceholder}
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                required
-              />
+              <label>Rôle d’accès (4 accès)</label>
+              <select value={loginRole} onChange={(e) => setLoginRole(e.target.value as RoleType)}>
+                <option value="ADMINISTRATIF">Administratif</option>
+                <option value="CHEF_SECTEUR">Chef Secteur</option>
+                <option value="CHEF_COMMERCIAL">Chef Commercial</option>
+                <option value="CHEF_STATION">Chef Station</option>
+              </select>
             </div>
-
             <div className="form-group">
-              <label>{t.passLabel}</label>
+              <label>Email professionnel</label>
+              <input type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="admin@naftal.dz" required />
+            </div>
+            <div className="form-group">
+              <label>Mot de passe</label>
               <div className="password-wrapper">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-                <button type="button" className="toggle-password-btn" onClick={() => setShowPassword(!showPassword)}>
-                  {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                <input type={showPass ? 'text' : 'password'} value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="••••••••" required />
+                <button type="button" className="toggle-password-btn" onClick={() => setShowPass(!showPass)}>
+                  {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
             </div>
-
-            <button type="submit" className="btn-primary" style={{ width: '100%', marginTop: '0.5rem' }} disabled={loading}>
-              {loading ? t.loggingIn : t.loginBtn}
-            </button>
+            <button type="submit" className="btn-primary" style={{ width: '100%' }}>Se connecter</button>
           </form>
         </div>
       </div>
     );
   }
 
-  const canInspect = user.role === 'ADMINISTRATEUR' || user.role === 'CHEF_COMMERCIAL';
-  const isAdmin = user.role === 'ADMINISTRATEUR';
-  const resolutionRate =
-    stats.totalFindings > 0 ? Math.round((stats.resolvedFindings / stats.totalFindings) * 100) : 100;
+  const role = currentUser.role;
+  const menuItems: Array<{ id: TabId; label: string; icon: any; roles: RoleType[]; badge?: number }> = [
+    { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
+    { id: 'map', label: '2. Carte des Stations', icon: MapPin, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
+    { id: 'stations', label: '3. Stations', icon: Fuel, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: stations.length },
+    { id: 'inspections', label: '4. Inspections / Checklist', icon: ClipboardCheck, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'] },
+    { id: 'products', label: '5. Gestion des Produits', icon: Package, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL'] },
+    { id: 'anomalies', label: '6. Anomalies / Coulage', icon: ShieldAlert, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: anomalies.length },
+    { id: 'signalements', label: '7. Signalements', icon: AlertTriangle, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_STATION'], badge: openSignalements },
+    { id: 'interventions', label: '8. Maintenance / Interventions', icon: Wrench, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_STATION'] },
+    { id: 'stats', label: '9. Statistiques', icon: BarChart3, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
+    { id: 'reports', label: '10. Rapports PDF', icon: FileText, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'] },
+    { id: 'archives', label: '11. Archives', icon: Archive, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: reports.length },
+    { id: 'notifications', label: '12. Notifications', icon: Bell, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR', 'CHEF_COMMERCIAL', 'CHEF_STATION'], badge: unreadNotifs },
+    { id: 'users', label: '13. Utilisateurs', icon: Users, roles: ['ADMINISTRATIF'] },
+    { id: 'settings', label: '14. Paramètres', icon: Settings, roles: ['ADMINISTRATIF'] },
+  ];
+
+  const visibleMenu = menuItems.filter((m) => m.roles.includes(role));
+  const filteredStations = stations.filter((s) =>
+    `${s.code} ${s.name} ${s.sector} ${s.address}`.toLowerCase().includes(stationSearch.toLowerCase())
+  );
 
   return (
     <div className="app-layout">
@@ -1130,70 +810,42 @@ export function App() {
       <aside className={`sidebar no-print ${mobileMenuOpen ? 'open' : ''}`}>
         <div>
           <div className="sidebar-brand">
-            <NaftalOfficialLogo width={84} height={42} />
+            <NaftalOfficialLogo width={80} height={40} />
             <div className="sidebar-brand-text">
               <h1>MY <span>NAFTAL</span></h1>
-              <small>{t.portalSub}</small>
+              <small>SMART STATION SYSTEM</small>
             </div>
           </div>
-
           <nav className="sidebar-nav">
-            {isAdmin && (
-              <>
-                <div className="nav-section-label">{t.navSection}</div>
-                <button className={`nav-item ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => navigateTo('dashboard')}>
-                  <div className="nav-item-left"><LayoutDashboard size={18} /><span>{t.navDashboard}</span></div>
+            {visibleMenu.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setSelectedStationDetail(null);
+                    setMobileMenuOpen(false);
+                  }}
+                >
+                  <div className="nav-item-left"><Icon size={17} /><span>{item.label}</span></div>
+                  {item.badge !== undefined && item.badge > 0 && <span className="nav-count">{item.badge}</span>}
                 </button>
-                <button className={`nav-item ${activeTab === 'stations' ? 'active' : ''}`} onClick={() => navigateTo('stations')}>
-                  <div className="nav-item-left"><Fuel size={18} /><span>{t.navStations}</span></div>
-                  <span className="nav-count">{stations.length}</span>
-                </button>
-              </>
-            )}
-
-            <div className="nav-section-label">{t.navControlSection}</div>
-            {canInspect && (
-              <button className={`nav-item ${activeTab === 'new-inspection' ? 'active' : ''}`} onClick={() => navigateTo('new-inspection')}>
-                <div className="nav-item-left"><ClipboardCheck size={18} /><span>{t.navChecklist}</span></div>
-              </button>
-            )}
-            <button className={`nav-item ${activeTab === 'inspections' ? 'active' : ''}`} onClick={() => navigateTo('inspections')}>
-              <div className="nav-item-left"><FileText size={18} /><span>{t.navArchives}</span></div>
-              <span className="nav-count">{inspections.length + officialReports.length}</span>
-            </button>
-
-            <div className="nav-section-label">{t.navMaintSection}</div>
-            <button className={`nav-item ${activeTab === 'findings' ? 'active' : ''}`} onClick={() => navigateTo('findings')}>
-              <div className="nav-item-left"><Wrench size={18} /><span>{t.navFindings}</span></div>
-              <span className="nav-count">{findings.length}</span>
-            </button>
-            <button className={`nav-item ${activeTab === 'new-finding' ? 'active' : ''}`} onClick={() => navigateTo('new-finding')}>
-              <div className="nav-item-left"><AlertTriangle size={18} /><span>{t.navReportIssue}</span></div>
-            </button>
-
-            {isAdmin && (
-              <>
-                <div className="nav-section-label">{t.navAdminSection}</div>
-                <button className={`nav-item ${activeTab === 'users' ? 'active' : ''}`} onClick={() => navigateTo('users')}>
-                  <div className="nav-item-left"><Users size={18} /><span>{t.navUsers}</span></div>
-                  <span className="nav-count">{usersList.length}</span>
-                </button>
-              </>
-            )}
+              );
+            })}
           </nav>
         </div>
 
         <div className="sidebar-footer">
           <div className="user-card-mini">
-            <div className="user-avatar">{user.firstName[0]}{user.lastName[0]}</div>
+            <div className="user-avatar">{currentUser.firstName[0]}</div>
             <div className="user-meta">
-              <strong>{user.firstName} {user.lastName}</strong>
-              <span>{user.role}</span>
+              <strong>{currentUser.firstName} {currentUser.lastName}</strong>
+              <span>{currentUser.role}</span>
             </div>
           </div>
-          <button className="btn-sidebar-logout" onClick={handleLogout}>
-            <LogOut size={16} /><span>{t.logout}</span>
-          </button>
+          <button className="btn-sidebar-logout" onClick={handleLogout}><LogOut size={16} /> Déconnexion</button>
         </div>
       </aside>
 
@@ -1204,310 +856,643 @@ export function App() {
               {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
             <div className="topbar-title">
-              <h2>{t.roleSpaceWelcome} : <span style={{ color: '#b45309' }}>{user.role}</span></h2>
-              <p>{user.firstName} {user.lastName} ({user.email})</p>
+              <h2>MY NAFTAL — {role}</h2>
+              <p>{currentUser.email}</p>
             </div>
           </div>
           <div className="topbar-actions">
-            <button type="button" className="lang-switch-btn dark" onClick={toggleLanguage}>
-              <Languages size={16} /><span>{lang === 'fr' ? 'العربية' : 'Français'}</span>
+            <button type="button" className="lang-switch-btn dark" onClick={() => setLang(lang === 'fr' ? 'ar' : 'fr')}>
+              <Languages size={15} /> {lang === 'fr' ? 'العربية' : 'Français'}
             </button>
-            <div className="topbar-badge">{t.matriculeBadge} : {user.matricule}</div>
+            <div className="topbar-badge">Matricule : {currentUser.matricule}</div>
           </div>
         </header>
 
         <main className="content-area">
-          {user.role !== 'AGENT_STATION' && (
-            <div className="kpi-grid no-print">
-              <div className="kpi-card" onClick={() => navigateTo('stations')}>
-                <div className="kpi-info"><span>{t.kpiStations}</span><h3>{stats.totalStations}</h3></div>
-                <div className="kpi-icon-box blue"><Fuel size={24} /></div>
-              </div>
-              <div className="kpi-card" onClick={() => navigateTo('inspections')}>
-                <div className="kpi-info"><span>{t.kpiDocs}</span><h3>{stats.totalInspections + officialReports.length}</h3></div>
-                <div className="kpi-icon-box gold"><ClipboardCheck size={24} /></div>
-              </div>
-              <div className="kpi-card" onClick={() => navigateTo('findings')}>
-                <div className="kpi-info">
-                  <span>{t.kpiAlerts}</span>
-                  <h3>{stats.openFindings} <small style={{ fontSize: '0.85rem', color: '#dc2626' }}>({stats.urgentFindings})</small></h3>
+          {coulageCount > 0 && (
+            <div className="error-alert no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span><strong>🚨 ALERTE COULAGE :</strong> {coulageCount} coulage(s) détecté(s) sur le réseau.</span>
+              <button className="btn-urgent" style={{ padding: '0.35rem 0.75rem' }} onClick={() => setActiveTab('anomalies')}>Voir</button>
+            </div>
+          )}
+
+          {activeTab === 'dashboard' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
+            <>
+              <div className="kpi-grid">
+                <div className="kpi-card" onClick={() => setActiveTab('stations')}>
+                  <div className="kpi-info"><span>Total Stations</span><h3>{stations.length}</h3></div>
+                  <div className="kpi-icon-box blue"><Fuel size={22} /></div>
                 </div>
-                <div className="kpi-icon-box red"><AlertTriangle size={24} /></div>
+                <div className="kpi-card">
+                  <div className="kpi-info"><span>Moyenne Générale</span><h3>{avgGlobal}%</h3></div>
+                  <div className="kpi-icon-box green"><CheckCircle2 size={22} /></div>
+                </div>
+                <div className="kpi-card" onClick={() => setActiveTab('archives')}>
+                  <div className="kpi-info"><span>Inspections</span><h3>{reports.length}</h3></div>
+                  <div className="kpi-icon-box gold"><ClipboardCheck size={22} /></div>
+                </div>
+                <div className="kpi-card" onClick={() => setActiveTab('anomalies')}>
+                  <div className="kpi-info"><span>Stations Anomalies</span><h3>{stationsWithAnomalies}</h3></div>
+                  <div className="kpi-icon-box red"><AlertTriangle size={22} /></div>
+                </div>
+                <div className="kpi-card" onClick={() => setActiveTab('anomalies')}>
+                  <div className="kpi-info"><span>Coulages Détectés</span><h3 style={{ color: '#dc2626' }}>{coulageCount}</h3></div>
+                  <div className="kpi-icon-box red"><ShieldAlert size={22} /></div>
+                </div>
+                <div className="kpi-card" onClick={() => setActiveTab('signalements')}>
+                  <div className="kpi-info"><span>Signalements en cours</span><h3>{openSignalements}</h3></div>
+                  <div className="kpi-icon-box gold"><AlertTriangle size={22} /></div>
+                </div>
+                <div className="kpi-card" onClick={() => setActiveTab('interventions')}>
+                  <div className="kpi-info"><span>Interventions réalisées</span><h3>{doneInterventions}</h3></div>
+                  <div className="kpi-icon-box green"><Wrench size={22} /></div>
+                </div>
               </div>
-              <div className="kpi-card" onClick={() => navigateTo('findings')}>
-                <div className="kpi-info"><span>{t.kpiResolution}</span><h3>{resolutionRate}%</h3></div>
-                <div className="kpi-icon-box green"><CheckCircle2 size={24} /></div>
+
+              <div className="panel">
+                <div className="panel-header"><h3>Moyenne générale par station (Cliquez sur une barre)</h3></div>
+                <div style={{ width: '100%', height: 320 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={stationChartData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="code" />
+                      <YAxis domain={[0, 100]} />
+                      <Tooltip />
+                      <Bar
+                        dataKey="score"
+                        fill="#002b5b"
+                        radius={[6, 6, 0, 0]}
+                        onClick={(data) => {
+                          const found = stations.find((s) => s.code === data.code);
+                          if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
+                        }}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
-            </div>
+            </>
           )}
 
-          {activeTab === 'dashboard' && isAdmin && (
+          {activeTab === 'map' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
             <div className="panel">
               <div className="panel-header">
-                <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <BarChart3 size={20} /><span>{t.conformTitle}</span>
-                </h3>
-                <button className="btn-gold" onClick={() => navigateTo('new-inspection')}>
-                  <PlusCircle size={16} /><span>{t.openChecklistBtn}</span>
-                </button>
+                <h3>Carte Interactive des Stations-Service NAFTAL ({stations.length})</h3>
               </div>
-              <div className="table-responsive">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Réf</th>
-                      <th>{lang === 'ar' ? 'المشكل' : 'Problème'}</th>
-                      <th>{lang === 'ar' ? 'المحطة' : 'Station'}</th>
-                      <th>{lang === 'ar' ? 'الأولوية' : 'Priorité'}</th>
-                      <th>{lang === 'ar' ? 'الحالة' : 'Statut'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {findings.slice(0, 5).map((f) => (
-                      <tr key={f.id}>
-                        <td><strong>{f.reference}</strong></td>
-                        <td>{f.title}</td>
-                        <td>[{f.station?.wilaya}] {f.station?.name}</td>
-                        <td><span className={`badge ${f.priority === 'URGENTE' ? 'danger' : 'warn'}`}>{f.priority}</span></td>
-                        <td><span className={`badge ${f.status === 'RESOLU' ? 'ok' : 'warn'}`}>{f.status}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'new-inspection' && canInspect && (
-            <div className="panel">
-              <div className="form-group no-print" style={{ marginBottom: '1.25rem' }}>
-                <label>{t.searchStationLabel}</label>
-                <StationSearchSelect stations={stations} value={inspStationId} onChange={setInspStationId} lang={lang} />
-              </div>
-              <OfficialChecklist
-                stationCode={selectedInspStationObj?.code || 'GDR 2420'}
-                stationName={selectedInspStationObj?.name || 'K1248'}
-                district="District COM"
-                agence="Agence/Antenne Annaba"
-                lang={lang}
-                onSaveLocal={(report) => {
-                  const next = [report, ...officialReports];
-                  setOfficialReports(next);
-                  localStorage.setItem('naftal_official_reports', JSON.stringify(next));
-                }}
-              />
-            </div>
-          )}
-
-          {activeTab === 'inspections' && (
-            <div className="panel">
-              <div className="panel-header">
-                <h3>{t.navArchives}</h3>
-                {canInspect && (
-                  <button className="btn-gold" onClick={() => navigateTo('new-inspection')}>
-                    <PlusCircle size={16} /><span>{t.openChecklistBtn}</span>
-                  </button>
-                )}
-              </div>
-              <div className="table-responsive">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Station</th>
-                      <th>Inspecteur</th>
-                      <th>Score</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {officialReports.map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.date}</td>
-                        <td><strong>{r.stationCode}</strong> - {r.stationName}</td>
-                        <td>{r.inspectorName || '-'}</td>
-                        <td><span className={`badge ${r.globalScore >= 80 ? 'ok' : r.globalScore >= 50 ? 'warn' : 'danger'}`}>{r.globalScore}%</span></td>
-                        <td>
-                          <button className="btn-gold" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => window.print()}>
-                            <Printer size={14} /> PDF
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {inspections.map((insp) => (
-                      <tr key={insp.id}>
-                        <td>{new Date(insp.inspectionDate).toLocaleDateString('fr-FR')}</td>
-                        <td>{insp.station?.code} - {insp.station?.name}</td>
-                        <td>{insp.inspector?.firstName} {insp.inspector?.lastName}</td>
-                        <td><span className="badge">{insp.globalLevel || 'SOUMIS'}</span></td>
-                        <td>-</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div style={{ height: '500px', width: '100%', borderRadius: '12px', overflow: 'hidden', border: '1.5px solid #cbd5e1' }}>
+                <MapContainer center={[36.7169, 4.0497]} zoom={10} style={{ height: '100%', width: '100%' }}>
+                  <TileLayer
+                    attribution="&copy; OpenStreetMap contributors"
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  {stations.filter((s) => s.lat && s.lng).map((st) => {
+                    const stAnomalies = anomalies.filter((a) => a.stationCode === st.code && a.status !== 'CLOTUREE');
+                    const hasCoulage = stAnomalies.some((a) => a.type === 'COULAGE');
+                    const lastRep = reports.find((r) => r.stationCode === st.code);
+                    return (
+                      <Marker key={st.id} position={[st.lat!, st.lng!]}>
+                        <Popup>
+                          <div style={{ minWidth: '180px' }}>
+                            <strong>{st.code} — {st.name}</strong>
+                            <div>Secteur : {st.sector}</div>
+                            <div>Moyenne : <strong>{lastRep ? `${lastRep.globalScore}%` : 'N/A'}</strong></div>
+                            <div>Dernière inspection : {lastRep ? lastRep.date : 'Aucune'}</div>
+                            <div style={{ color: hasCoulage ? '#dc2626' : '#16a34a', fontWeight: 700, marginTop: '4px' }}>
+                              {hasCoulage ? `🚨 ${stAnomalies.length} Anomalie(s) / Coulage` : '✅ État normal'}
+                            </div>
+                            <button
+                              className="btn-primary"
+                              style={{ width: '100%', marginTop: '8px', padding: '0.35rem', fontSize: '0.8rem' }}
+                              onClick={() => { setSelectedStationDetail(st); setActiveTab('stations'); }}
+                            >
+                              Ouvrir la fiche
+                            </button>
+                          </div>
+                        </Popup>
+                      </Marker>
+                    );
+                  })}
+                </MapContainer>
               </div>
             </div>
           )}
 
           {activeTab === 'stations' && (
             <div className="panel">
-              <div className="panel-header">
-                <h3>{t.navStations} ({filteredStationsList.length})</h3>
-                <div className="toolbar-controls">
-                  <div className="search-input-box">
-                    <Search size={16} />
-                    <input
-                      type="text"
-                      placeholder={lang === 'ar' ? 'بحث...' : 'Rechercher...'}
-                      value={stationSearchQuery}
-                      onChange={(e) => { setStationSearchQuery(e.target.value); setStationPage(1); }}
-                    />
-                  </div>
-                  <select
-                    value={selectedWilayaFilter}
-                    onChange={(e) => { setSelectedWilayaFilter(e.target.value); setStationPage(1); }}
-                    style={{ padding: '0.52rem 0.85rem', borderRadius: '8px', border: '1.5px solid #cbd5e1' }}
-                  >
-                    <option value="">{lang === 'ar' ? 'جميع الولايات' : 'Toutes les wilayas'}</option>
-                    {uniqueWilayas.map((w) => <option key={w} value={w}>{w}</option>)}
-                  </select>
+              {selectedStationDetail ? (
+                <div>
+                  <button className="btn-outline" onClick={() => setSelectedStationDetail(null)}><ChevronLeft size={16} /> Retour</button>
+                  <h2 style={{ margin: '1rem 0', color: '#002b5b' }}>{selectedStationDetail.code} — {selectedStationDetail.name}</h2>
+                  <p><strong>Secteur :</strong> {selectedStationDetail.sector} | <strong>Adresse :</strong> {selectedStationDetail.address}</p>
+                  <p><strong>GPS :</strong> {selectedStationDetail.lat ?? '-'}, {selectedStationDetail.lng ?? '-'}</p>
                 </div>
-              </div>
-              <div className="table-responsive">
-                <table>
-                  <thead><tr><th>Code</th><th>Wilaya</th><th>Nom</th><th>Adresse</th></tr></thead>
-                  <tbody>
-                    {paginatedStations.map((st) => (
-                      <tr key={st.id}>
-                        <td><strong>{st.code}</strong></td>
-                        <td><span className="badge">{st.wilaya}</span></td>
-                        <td><strong>{st.name}</strong></td>
-                        <td>{st.address}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="pagination-bar">
-                <span>{(stationPage - 1) * stationsPerPage + 1} - {Math.min(stationPage * stationsPerPage, filteredStationsList.length)} / {filteredStationsList.length}</span>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button className="btn-outline" disabled={stationPage === 1} onClick={() => setStationPage((p) => p - 1)}>←</button>
-                  <button className="btn-outline" disabled={stationPage >= totalStationPages} onClick={() => setStationPage((p) => p + 1)}>→</button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'findings' && (
-            <div className="panel">
-              <div className="panel-header">
-                <h3>{t.navFindings}</h3>
-                <button className="btn-gold" onClick={() => navigateTo('new-finding')}>
-                  <PlusCircle size={16} /><span>{t.navReportIssue}</span>
-                </button>
-              </div>
-              <div className="table-responsive">
-                <table>
-                  <thead><tr><th>Réf</th><th>Problème</th><th>Station</th><th>Priorité</th><th>Statut</th></tr></thead>
-                  <tbody>
-                    {findings.map((f) => (
-                      <tr key={f.id}>
-                        <td><strong>{f.reference}</strong></td>
-                        <td><strong>{f.title}</strong><div style={{ fontSize: '0.82rem', color: '#64748b' }}>{f.description}</div></td>
-                        <td>[{f.station?.wilaya}] {f.station?.name}</td>
-                        <td><span className={`badge ${f.priority === 'URGENTE' ? 'danger' : 'warn'}`}>{f.priority}</span></td>
-                        <td><span className={`badge ${f.status === 'RESOLU' ? 'ok' : 'warn'}`}>{f.status}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'new-finding' && (
-            <div className="panel">
-              <div className="panel-header"><h3>{t.reportIssueTitle}</h3></div>
-              <form onSubmit={handleCreateFinding} style={{ maxWidth: '680px' }}>
-                <div className="form-group">
-                  <label>{t.searchStationLabel} *</label>
-                  <StationSearchSelect stations={stations} value={stationId} onChange={setStationId} lang={lang} required />
-                </div>
-                <div className="form-group">
-                  <label>{t.categoryLabel}</label>
-                  <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} required>
-                    <option value="">--</option>
-                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                </div>
-                <div className="form-group"><label>{t.issueTitleLabel}</label><input type="text" value={title} onChange={(e) => setTitle(e.target.value)} required /></div>
-                <div className="form-group"><label>{t.issueDescLabel}</label><textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} required /></div>
-                <div className="form-group"><label><Camera size={16} style={{ verticalAlign: 'middle' }} /> {t.photoLabel}</label><input type="file" accept="image/*" onChange={(e) => setFindingPhoto(e.target.files?.[0] || null)} /></div>
-                <div className="form-group">
-                  <label>{t.priorityLabel}</label>
-                  <select value={priority} onChange={(e) => setPriority(e.target.value)}>
-                    <option value="BASSE">Basse</option>
-                    <option value="MOYENNE">Moyenne</option>
-                    <option value="HAUTE">Haute</option>
-                    <option value="URGENTE">Urgente</option>
-                  </select>
-                </div>
-                <button type="submit" className="btn-primary" disabled={uploadingFinding}>{t.submitIssueBtn}</button>
-              </form>
-            </div>
-          )}
-
-          {activeTab === 'users' && isAdmin && (
-            <div className="panel">
-              <div className="panel-header">
-                <h3>{t.navUsers}</h3>
-                <button className="btn-gold" onClick={() => setShowAddUser(!showAddUser)}>
-                  <UserPlus size={16} /><span>{lang === 'ar' ? 'إنشاء حساب' : 'Créer un compte'}</span>
-                </button>
-              </div>
-              {showAddUser && (
-                <form onSubmit={handleCreateUser} style={{ background: '#f8fafc', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', marginBottom: '1.5rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-                    <div className="form-group"><label>Matricule *</label><input type="text" value={uMatricule} onChange={(e) => setUMatricule(e.target.value)} required /></div>
-                    <div className="form-group"><label>Prénom *</label><input type="text" value={uFirstName} onChange={(e) => setUFirstName(e.target.value)} required /></div>
-                    <div className="form-group"><label>Nom *</label><input type="text" value={uLastName} onChange={(e) => setULastName(e.target.value)} required /></div>
-                    <div className="form-group"><label>Email *</label><input type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} required /></div>
-                    <div className="form-group"><label>Mot de passe *</label><input type="text" value={uPassword} onChange={(e) => setUPassword(e.target.value)} required /></div>
-                    <div className="form-group">
-                      <label>Rôle *</label>
-                      <select value={uRoleName} onChange={(e) => setURoleName(e.target.value)}>
-                        <option value="AGENT_STATION">Agent Station</option>
-                        <option value="CHEF_COMMERCIAL">Chef Commercial</option>
-                        <option value="CHEF_EQUIPEMENT">Chef d'Équipement</option>
-                        <option value="ADMINISTRATEUR">Administrateur</option>
-                      </select>
+              ) : (
+                <>
+                  <div className="panel-header">
+                    <h3>Stations-Service ({filteredStations.length})</h3>
+                    <div className="search-input-box">
+                      <Search size={16} />
+                      <input type="text" placeholder="Rechercher..." value={stationSearch} onChange={(e) => setStationSearch(e.target.value)} />
                     </div>
                   </div>
-                  <button type="submit" className="btn-primary">{lang === 'ar' ? 'حفظ الحساب' : 'Créer le compte'}</button>
-                </form>
+                  {role === 'ADMINISTRATIF' && (
+                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                      <input placeholder="Code (ex: GDR 1520)" value={newStationCode} onChange={(e) => setNewStationCode(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                      <input placeholder="Nom de la station" value={newStationName} onChange={(e) => setNewStationName(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                      <input placeholder="Secteur" value={newStationSector} onChange={(e) => setNewStationSector(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                      <button
+                        className="btn-gold"
+                        onClick={() => {
+                          if (!newStationCode || !newStationName) return;
+                          setStations((p) => [...p, { id: Date.now(), code: newStationCode, name: newStationName, sector: newStationSector, wilaya: newStationSector, address: newStationName, isActive: true }]);
+                          setNewStationCode(''); setNewStationName('');
+                        }}
+                      >
+                        <PlusCircle size={15} /> Ajouter
+                      </button>
+                    </div>
+                  )}
+                  <div className="table-responsive">
+                    <table>
+                      <thead><tr><th>Code</th><th>Désignation</th><th>Secteur</th><th>GPS</th><th>Action</th></tr></thead>
+                      <tbody>
+                        {filteredStations.map((st) => (
+                          <tr key={st.id}>
+                            <td><strong>{st.code}</strong></td>
+                            <td>{st.name}</td>
+                            <td><span className="badge">{st.sector}</span></td>
+                            <td>{st.lat ? `${st.lat.toFixed(4)}, ${st.lng?.toFixed(4)}` : '-'}</td>
+                            <td><button className="btn-outline" onClick={() => setSelectedStationDetail(st)}>Fiche</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
+            </div>
+          )}
+
+          {activeTab === 'inspections' && (
+            <div className="panel official-checklist">
+              <div className="oc-header">
+                <div>
+                  <h2>Manuel d’Inspection Officiel — 13 Volets / 153 Points</h2>
+                  <p>Station :
+                    <select
+                      value={inspStationCode}
+                      onChange={(e) => setInspStationCode(e.target.value)}
+                      style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', borderRadius: '6px' }}
+                    >
+                      {stations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
+                    </select>
+                  </p>
+                </div>
+                <div className="oc-global-badge"><span>Conformité</span><strong>{globalScore}%</strong></div>
+              </div>
+
+              <div className="oc-tabs no-print">
+                {OFFICIAL_CHECKLIST.map((sec, idx) => (
+                  <button key={sec.id} className={`oc-tab ${idx === activeSecIdx ? 'active' : ''}`} onClick={() => setActiveSecIdx(idx)}>
+                    <span className="oc-tab-code">{sec.code}</span>
+                    <span>{sec.title}</span>
+                    <span className="oc-tab-pct">{getSectionScore(sec)}%</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="oc-section-card">
+                <div className="oc-section-head">
+                  <h3>{currentSection.code}) {currentSection.title}</h3>
+                  <span className="oc-score-pill">{getSectionScore(currentSection)}%</span>
+                </div>
+
+                {currentSection.type === 'products' ? (
+                  <div className="table-responsive">
+                    <table>
+                      <thead>
+                        <tr><th>Catégorie</th><th>Produit</th><th>Qté Physique</th><th>Qté Comptable</th><th>Écart / Statut</th></tr>
+                      </thead>
+                      <tbody>
+                        {currentSection.items.map((item) => {
+                          const pStr = prodQty[item.id]?.phys ?? '';
+                          const cStr = prodQty[item.id]?.compt ?? '';
+                          const has = pStr !== '' || cStr !== '';
+                          const ecart = has ? Number(pStr || 0) - Number(cStr || 0) : 0;
+                          return (
+                            <tr key={item.id}>
+                              <td><small className="oc-cat">{item.category}</small></td>
+                              <td><strong>{item.label}</strong></td>
+                              <td><input type="number" step="any" className="oc-num-input" value={pStr} onChange={(e) => setProdQty((p) => ({ ...p, [item.id]: { phys: e.target.value, compt: p[item.id]?.compt ?? '' } }))} /></td>
+                              <td><input type="number" step="any" className="oc-num-input" value={cStr} onChange={(e) => setProdQty((p) => ({ ...p, [item.id]: { phys: p[item.id]?.phys ?? '', compt: e.target.value } }))} /></td>
+                              <td>
+                                {has ? (
+                                  <span className={`badge ${ecart < 0 ? 'danger' : ecart > 0 ? 'warn' : 'ok'}`}>
+                                    {ecart < 0 ? `${ecart} (COULAGE)` : ecart > 0 ? `+${ecart} (EXCÉDENT)` : '0 (CONFORME)'}
+                                  </span>
+                                ) : '-'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : currentSection.type === 'rh' ? (
+                  <div className="table-responsive">
+                    <table>
+                      <thead><tr><th>Poste</th><th>Organique</th><th>Réel</th><th>Écart</th></tr></thead>
+                      <tbody>
+                        {currentSection.items.map((item) => {
+                          const org = Number(rhData[item.id]?.org || 0);
+                          const reel = Number(rhData[item.id]?.reel || 0);
+                          const ec = reel - org;
+                          return (
+                            <tr key={item.id}>
+                              <td><strong>{item.label}</strong></td>
+                              <td><input type="number" className="oc-num-input" value={rhData[item.id]?.org ?? ''} onChange={(e) => setRhData((p) => ({ ...p, [item.id]: { org: e.target.value, reel: p[item.id]?.reel ?? '' } }))} /></td>
+                              <td><input type="number" className="oc-num-input" value={rhData[item.id]?.reel ?? ''} onChange={(e) => setRhData((p) => ({ ...p, [item.id]: { org: p[item.id]?.org ?? '', reel: e.target.value } }))} /></td>
+                              <td><span className={`badge ${ec < 0 ? 'danger' : ec > 0 ? 'warn' : 'ok'}`}>{ec > 0 ? `+${ec}` : ec}</span></td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="oc-items-list">
+                    {currentSection.items.map((item, i) => {
+                      const val = answers[item.id];
+                      return (
+                        <div className="oc-item-row" key={item.id}>
+                          <div className="oc-item-text">
+                            <span className="oc-idx">{i + 1}.</span>
+                            <div>{item.category && <small className="oc-cat">{item.category}</small>}{item.label}</div>
+                          </div>
+                          <div className="oc-toggle-group">
+                            <button className={`oc-btn ${val === 'CONFORME' ? 'ok' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'CONFORME' }))}><Check size={14} /> Conforme</button>
+                            <button className={`oc-btn ${val === 'NON_CONFORME' ? 'no' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NON_CONFORME' }))}><X size={14} /> Non conforme</button>
+                            <button className={`oc-btn ${val === 'NA' ? 'active' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NA' }))}>N/A</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="oc-comment-box">
+                  <label>Observations / Commentaire :</label>
+                  <textarea rows={2} value={comments[currentSection.id] || ''} onChange={(e) => setComments((p) => ({ ...p, [currentSection.id]: e.target.value }))} />
+                </div>
+
+                <div className="oc-nav-footer no-print">
+                  <button className="btn-outline" disabled={activeSecIdx === 0} onClick={() => setActiveSecIdx((i) => i - 1)}><ChevronLeft size={16} /> Précédent</button>
+                  <button className="btn-outline" disabled={activeSecIdx === OFFICIAL_CHECKLIST.length - 1} onClick={() => setActiveSecIdx((i) => i + 1)}>Suivant <ChevronRight size={16} /></button>
+                </div>
+              </div>
+
+              <div className="bottom-action-bar no-print">
+                <button className="btn-outline" onClick={() => finalizeInspection('BROUILLON')}><Save size={16} /> Enregistrer brouillon</button>
+                <button className="btn-primary" onClick={() => finalizeInspection('FINALISEE')}><CheckCircle2 size={16} /> Finaliser l’inspection</button>
+                <button className="btn-gold" onClick={() => window.print()}><Download size={16} /> Générer PDF</button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'products' && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Gestion des Produits — Synthèse Physique / Comptable / Coulage</h3>
+                <button className="btn-gold" onClick={() => setActiveTab('inspections')}>
+                  <PlusCircle size={15} /> Saisir une inspection
+                </button>
+              </div>
               <div className="table-responsive">
                 <table>
-                  <thead><tr><th>Matricule</th><th>Nom</th><th>Email</th><th>Rôle</th><th>Statut</th><th>Action</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>Date</th><th>Station</th><th>Produit</th><th>Qté Physique</th><th>Qté Comptable</th><th>Écart</th><th>Statut</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {usersList.map((u) => (
-                      <tr key={u.id}>
-                        <td><strong>{u.matricule}</strong></td>
-                        <td>{u.firstName} {u.lastName}</td>
-                        <td>{u.email}</td>
-                        <td><span className="badge">{u.role?.name}</span></td>
-                        <td><span className={`badge ${u.isActive ? 'ok' : 'danger'}`}>{u.isActive ? 'Actif' : 'Désactivé'}</span></td>
+                    {anomalies.filter((a) => a.product).map((a) => (
+                      <tr key={a.id}>
+                        <td>{a.date}</td>
+                        <td><strong>{a.stationCode}</strong> - {a.stationName}</td>
+                        <td><strong>{a.product}</strong></td>
+                        <td>{a.qtePhysique}</td>
+                        <td>{a.qteComptable}</td>
+                        <td><strong>{a.ecart}</strong></td>
+                        <td><span className={`badge ${a.type === 'COULAGE' ? 'danger' : 'warn'}`}>{a.type}</span></td>
+                      </tr>
+                    ))}
+                    {anomalies.filter((a) => a.product).length === 0 && (
+                      <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>Aucun écart de stock enregistré pour le moment.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'anomalies' && (
+            <div className="panel">
+              <div className="panel-header"><h3>Anomalies & Coulages (Historique permanent)</h3></div>
+              <div className="table-responsive">
+                <table>
+                  <thead><tr><th>Date</th><th>Station</th><th>Type</th><th>Produit</th><th>Phys / Compt</th><th>Écart</th><th>Statut</th></tr></thead>
+                  <tbody>
+                    {anomalies.map((a) => (
+                      <tr key={a.id}>
+                        <td>{a.date}</td>
+                        <td><strong>{a.stationCode}</strong> - {a.stationName}</td>
+                        <td><span className={`badge ${a.type === 'COULAGE' ? 'danger' : 'warn'}`}>{a.type}</span></td>
+                        <td>{a.product || '-'}</td>
+                        <td>{a.qtePhysique ?? '-'} / {a.qteComptable ?? '-'}</td>
+                        <td><strong>{a.ecart ?? '-'}</strong></td>
+                        <td><span className="badge">{a.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'signalements' && (
+            <div className="panel">
+              <div className="panel-header"><h3>Signalements & Réclamations</h3></div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                <select value={sigType} onChange={(e) => setSigType(e.target.value)}>
+                  <option value="TECHNIQUE">Problème technique</option>
+                  <option value="ELECTRIQUE">Problème électrique</option>
+                  <option value="STOCK">Problème de stock</option>
+                  <option value="SECURITE">Problème de sécurité</option>
+                  <option value="EQUIPEMENT">Problème d’équipement</option>
+                  <option value="PROPRETE">Problème de propreté</option>
+                  <option value="AUTRE">Autre</option>
+                </select>
+                <input placeholder="Localisation précise" value={sigLoc} onChange={(e) => setSigLoc(e.target.value)} style={{ padding: '0.5rem', borderRadius: '8px', border: '1px solid #cbd5e1' }} />
+                <select value={sigPriority} onChange={(e) => setSigPriority(e.target.value as any)}>
+                  <option value="BASSE">Basse</option>
+                  <option value="MOYENNE">Moyenne</option>
+                  <option value="HAUTE">Haute</option>
+                  <option value="URGENTE">Urgente</option>
+                </select>
+              </div>
+              <textarea placeholder="Description détaillée..." rows={2} value={sigDesc} onChange={(e) => setSigDesc(e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '8px', border: '1px solid #cbd5e1', marginBottom: '0.75rem' }} />
+              <button
+                className="btn-primary"
+                onClick={() => {
+                  if (!sigDesc) return;
+                  const st = stations.find((s) => s.code === (currentUser.stationCode || 'GDR 1501')) || stations[0];
+                  setSignalements((p) => [
+                    { id: Date.now(), date: new Date().toISOString().split('T')[0], stationCode: st.code, stationName: st.name, type: sigType, location: sigLoc, description: sigDesc, priority: sigPriority, status: 'NOUVELLE' },
+                    ...p,
+                  ]);
+                  setSigLoc(''); setSigDesc('');
+                }}
+              >
+                <Camera size={16} /> Envoyer le signalement
+              </button>
+              <div className="table-responsive" style={{ marginTop: '1.25rem' }}>
+                <table>
+                  <thead><tr><th>Date</th><th>Station</th><th>Type</th><th>Description</th><th>Priorité</th><th>Statut</th></tr></thead>
+                  <tbody>
+                    {signalements.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.date}</td><td>{s.stationCode}</td><td>{s.type}</td><td>{s.description}</td>
+                        <td><span className={`badge ${s.priority === 'URGENTE' ? 'danger' : 'warn'}`}>{s.priority}</span></td>
+                        <td><span className="badge">{s.status}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'interventions' && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Maintenance & Interventions Techniques</h3>
+              </div>
+              {(role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
+                <div style={{ background: '#f8fafc', padding: '1.25rem', borderRadius: '10px', border: '1px solid #cbd5e1', marginBottom: '1.5rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                    <div className="form-group">
+                      <label>Station</label>
+                      <select value={intStationCode} onChange={(e) => setIntStationCode(e.target.value)}>
+                        {stations.map((s) => <option key={s.id} value={s.code}>{s.code} — {s.name}</option>)}
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label>Équipement défectueux</label>
+                      <input type="text" placeholder="ex: Volucompteur N°2" value={intEquipment} onChange={(e) => setIntEquipment(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label>Responsable affecté</label>
+                      <input type="text" placeholder="Nom du technicien" value={intResponsible} onChange={(e) => setIntResponsible(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label>Coût (DA)</label>
+                      <input type="number" placeholder="0" value={intCost} onChange={(e) => setIntCost(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label>Date début</label>
+                      <input type="date" value={intStartDate} onChange={(e) => setIntStartDate(e.target.value)} />
+                    </div>
+                    <div className="form-group">
+                      <label>Date fin prévue</label>
+                      <input type="date" value={intEndDate} onChange={(e) => setIntEndDate(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label>Description technique</label>
+                    <textarea rows={2} value={intDesc} onChange={(e) => setIntDesc(e.target.value)} />
+                  </div>
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      if (!intEquipment) return;
+                      const st = stations.find((s) => s.code === intStationCode) || stations[0];
+                      setInterventions((p) => [
+                        {
+                          id: Date.now(),
+                          stationCode: st.code,
+                          stationName: st.name,
+                          equipment: intEquipment,
+                          description: intDesc,
+                          responsible: intResponsible || 'Équipe Maintenance',
+                          startDate: intStartDate,
+                          endDate: intEndDate || '-',
+                          cost: Number(intCost || 0),
+                          status: 'PLANIFIEE',
+                        },
+                        ...p,
+                      ]);
+                      setIntEquipment(''); setIntDesc(''); setIntResponsible(''); setIntCost('');
+                    }}
+                  >
+                    <PlusCircle size={15} /> Planifier l’intervention
+                  </button>
+                </div>
+              )}
+
+              <div className="table-responsive">
+                <table>
+                  <thead>
+                    <tr><th>Station</th><th>Équipement</th><th>Responsable</th><th>Dates</th><th>Coût (DA)</th><th>Statut</th></tr>
+                  </thead>
+                  <tbody>
+                    {interventions.map((it) => (
+                      <tr key={it.id}>
+                        <td><strong>{it.stationCode}</strong> - {it.stationName}</td>
+                        <td><strong>{it.equipment}</strong><div style={{ fontSize: '0.8rem', color: '#64748b' }}>{it.description}</div></td>
+                        <td>{it.responsible}</td>
+                        <td>{it.startDate} → {it.endDate}</td>
+                        <td>{it.cost.toLocaleString('fr-FR')} DA</td>
                         <td>
-                          {u.email !== user.email && (
-                            <button className="btn-outline" onClick={() => handleToggleUserStatus(u.id)}>
-                              {u.isActive ? 'Désactiver' : 'Activer'}
-                            </button>
-                          )}
+                          <select
+                            value={it.status}
+                            onChange={(e) =>
+                              setInterventions((p) => p.map((x) => (x.id === it.id ? { ...x, status: e.target.value as any } : x)))
+                            }
+                            style={{ padding: '0.3rem', borderRadius: '6px' }}
+                          >
+                            <option value="PLANIFIEE">Planifiée</option>
+                            <option value="EN_COURS">En cours</option>
+                            <option value="TERMINEE">Terminée</option>
+                          </select>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'stats' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Statistiques & Comparaison des Stations</h3>
+              </div>
+              <div style={{ width: '100%', height: 320 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={stationChartData}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="code" />
+                    <YAxis domain={[0, 100]} />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="score" stroke="#002b5b" strokeWidth={3} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'archives' || activeTab === 'reports') && (
+            <div className="panel">
+              <div className="panel-header"><h3>Archives & Rapports PDF ({reports.length})</h3></div>
+              <div className="table-responsive">
+                <table>
+                  <thead><tr><th>Date</th><th>Station</th><th>Inspecteur</th><th>Statut</th><th>Moyenne</th><th>PDF</th></tr></thead>
+                  <tbody>
+                    {reports.map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.date}</td>
+                        <td><strong>{r.stationCode}</strong> - {r.stationName}</td>
+                        <td>{r.inspectorName}</td>
+                        <td><span className="badge">{r.status}</span></td>
+                        <td><span className={`badge ${r.globalScore >= 80 ? 'ok' : r.globalScore >= 50 ? 'warn' : 'danger'}`}>{r.globalScore}%</span></td>
+                        <td><button className="btn-gold" style={{ padding: '0.35rem 0.7rem' }} onClick={() => window.print()}><Printer size={14} /> PDF</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'notifications' && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Notifications ({notifications.length})</h3>
+                <button className="btn-outline" onClick={() => setNotifications((p) => p.map((n) => ({ ...n, isRead: true })))}>Tout marquer comme lu</button>
+              </div>
+              {notifications.map((n) => (
+                <div key={n.id} style={{ padding: '0.9rem', borderBottom: '1px solid #e2e8f0', background: n.isRead ? 'white' : '#eff6ff' }}>
+                  <strong>{n.title}</strong> — <small>{n.date}</small>
+                  <div>{n.message}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === 'users' && role === 'ADMINISTRATIF' && (
+            <div className="panel">
+              <div className="panel-header"><h3>Gestion des Utilisateurs & Accès (4 Rôles)</h3></div>
+              <div className="table-responsive">
+                <table>
+                  <thead><tr><th>Matricule</th><th>Nom</th><th>Email</th><th>Accès / Rôle (Modifiable)</th><th>Statut</th></tr></thead>
+                  <tbody>
+                    {usersList.map((u) => (
+                      <tr key={u.id}>
+                        <td><strong>{u.matricule}</strong></td>
+                        <td>{u.name}</td>
+                        <td>{u.email}</td>
+                        <td>
+                          <select
+                            value={u.role}
+                            onChange={(e) => handleChangeRole(u.id, e.target.value as RoleType)}
+                            style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontWeight: 700 }}
+                          >
+                            <option value="ADMINISTRATIF">Administratif</option>
+                            <option value="CHEF_SECTEUR">Chef Secteur</option>
+                            <option value="CHEF_COMMERCIAL">Chef Commercial</option>
+                            <option value="CHEF_STATION">Chef Station</option>
+                          </select>
+                        </td>
+                        <td><span className={`badge ${u.isActive ? 'ok' : 'danger'}`}>{u.isActive ? 'Actif' : 'Désactivé'}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'settings' && role === 'ADMINISTRATIF' && (
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Paramètres de la Plateforme</h3>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '540px' }}>
+                <div className="form-group">
+                  <label>Langue par défaut</label>
+                  <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+                    <option value="fr">Français</option>
+                    <option value="ar">العربية</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Sauvegarde / Exportation JSON locale</label>
+                  <button
+                    className="btn-gold"
+                    onClick={() => {
+                      const backup = { stations, reports, anomalies, signalements, interventions, usersList };
+                      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `my-naftal-backup-${new Date().toISOString().split('T')[0]}.json`;
+                      a.click();
+                    }}
+                  >
+                    <Download size={16} /> Télécharger une sauvegarde complète
+                  </button>
+                </div>
               </div>
             </div>
           )}
