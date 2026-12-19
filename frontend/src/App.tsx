@@ -107,6 +107,8 @@ interface AnomalyRecord {
 interface InspectionReport {
   id: number;
   date: string;
+  year: string;
+  month: string;
   stationCode: string;
   stationName: string;
   sector: string;
@@ -507,6 +509,11 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [selectedStationDetail, setSelectedStationDetail] = useState<Station | null>(null);
 
+  // إظهار الرسم البياني لمقارنة المحطات بالأشهر والسنوات عند الضغط على Moyenne Générale
+  const [showAvgModal, setShowAvgModal] = useState(false);
+  const [filterYear, setFilterYear] = useState<string>('ALL');
+  const [filterMonth, setFilterMonth] = useState<string>('ALL');
+
   const [stations, setStations] = useState<Station[]>(() => {
     const s = localStorage.getItem('naftal_stations_v2');
     return s ? JSON.parse(s) : INITIAL_TIZI_STATIONS;
@@ -655,9 +662,14 @@ export function App() {
     const sectionScores: Record<string, number> = {};
     OFFICIAL_CHECKLIST.forEach((s) => { sectionScores[s.id] = getSectionScore(s); });
 
+    const today = new Date().toISOString().split('T')[0];
+    const [year, month] = today.split('-');
+
     const newReport: InspectionReport = {
       id: Date.now(),
-      date: new Date().toISOString().split('T')[0],
+      date: today,
+      year,
+      month,
       stationCode: st.code,
       stationName: st.name,
       sector: st.sector,
@@ -745,7 +757,7 @@ export function App() {
         },
         ...prev,
       ]);
-      alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s).`);
+      alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s) et sauvegardé(s) dans l'historique.`);
     } else {
       alert('💾 Brouillon enregistré.');
     }
@@ -755,15 +767,35 @@ export function App() {
   const openSignalements = signalements.filter((s) => s.status !== 'RESOLUE' && s.status !== 'CLOTUREE').length;
   const doneInterventions = interventions.filter((i) => i.status === 'TERMINEE').length;
   const stationsWithAnomalies = new Set(anomalies.filter((a) => a.status !== 'CLOTUREE').map((a) => a.stationCode)).size;
-  const avgGlobal = reports.length ? Math.round(reports.reduce((a, r) => a + r.globalScore, 0) / reports.length) : 0;
+
+  const availableYears = useMemo(() => {
+    const yrs = new Set(reports.map((r) => r.year || r.date.slice(0, 4)));
+    return Array.from(yrs).sort().reverse();
+  }, [reports]);
+
+  const filteredReportsForChart = useMemo(() => {
+    return reports.filter((r) => {
+      const y = r.year || r.date.slice(0, 4);
+      const m = r.month || r.date.slice(5, 7);
+      const matchYear = filterYear === 'ALL' || y === filterYear;
+      const matchMonth = filterMonth === 'ALL' || m === filterMonth;
+      return matchYear && matchMonth;
+    });
+  }, [reports, filterYear, filterMonth]);
+
+  const avgGlobal = filteredReportsForChart.length
+    ? Math.round(filteredReportsForChart.reduce((a, r) => a + r.globalScore, 0) / filteredReportsForChart.length)
+    : 0;
 
   const stationChartData = useMemo(() => {
     return stations.map((st) => {
-      const stReports = reports.filter((r) => r.stationCode === st.code);
-      const score = stReports.length ? stReports[0].globalScore : 0;
-      return { code: st.code, name: st.name, score };
+      const stReports = filteredReportsForChart.filter((r) => r.stationCode === st.code);
+      const score = stReports.length
+        ? Math.round(stReports.reduce((a, r) => a + r.globalScore, 0) / stReports.length)
+        : 0;
+      return { code: st.code, name: st.name, score, count: stReports.length };
     });
-  }, [stations, reports]);
+  }, [stations, filteredReportsForChart]);
 
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
@@ -954,7 +986,20 @@ export function App() {
           </div>
         </header>
 
-        <main className="content-area">
+        <main
+          className="content-area"
+          style={
+            activeTab === 'dashboard'
+              ? {
+                  backgroundImage: `linear-gradient(rgba(241, 245, 249, 0.88), rgba(241, 245, 249, 0.92)), url('https://images.unsplash.com/photo-1545459720-aac8509eb02c?auto=format&fit=crop&w=1920&q=80')`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  backgroundAttachment: 'fixed',
+                  minHeight: 'calc(100vh - 70px)',
+                }
+              : undefined
+          }
+        >
           {coulageCount > 0 && (
             <div className="error-alert no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span><strong>🚨 ALERTE COULAGE :</strong> {coulageCount} coulage(s) détecté(s) sur le réseau.</span>
@@ -969,8 +1014,16 @@ export function App() {
                   <div className="kpi-info"><span>Total Stations</span><h3>{stations.length}</h3></div>
                   <div className="kpi-icon-box blue"><Fuel size={22} /></div>
                 </div>
-                <div className="kpi-card">
-                  <div className="kpi-info"><span>Moyenne Générale</span><h3>{avgGlobal}%</h3></div>
+                <div
+                  className="kpi-card"
+                  style={{ cursor: 'pointer', border: '2px solid #16a34a' }}
+                  onClick={() => setShowAvgModal((prev) => !prev)}
+                  title="Cliquez pour afficher les moyennes générales par station (comparaison mensuelle/annuelle)"
+                >
+                  <div className="kpi-info">
+                    <span>Moyenne Générale (Cliquez)</span>
+                    <h3>{avgGlobal}%</h3>
+                  </div>
                   <div className="kpi-icon-box green"><CheckCircle2 size={22} /></div>
                 </div>
                 <div className="kpi-card" onClick={() => setActiveTab('archives')}>
@@ -994,6 +1047,48 @@ export function App() {
                   <div className="kpi-icon-box green"><Wrench size={22} /></div>
                 </div>
               </div>
+
+              {showAvgModal && (
+                <div className="panel" style={{ marginBottom: '1.25rem', border: '2px solid #002b5b' }}>
+                  <div className="panel-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <h3>Comparaison des Moyennes Générales par Station (Historique permanent)</h3>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} style={{ padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
+                        <option value="ALL">Toutes les années</option>
+                        {availableYears.map((y) => <option key={y} value={y}>{y}</option>)}
+                      </select>
+                      <select value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} style={{ padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
+                        <option value="ALL">Tous les mois</option>
+                        <option value="01">Janvier</option><option value="02">Février</option><option value="03">Mars</option>
+                        <option value="04">Avril</option><option value="05">Mai</option><option value="06">Juin</option>
+                        <option value="07">Juillet</option><option value="08">Août</option><option value="09">Septembre</option>
+                        <option value="10">Octobre</option><option value="11">Novembre</option><option value="12">Décembre</option>
+                      </select>
+                      <button className="btn-outline" onClick={() => setShowAvgModal(false)}><X size={15} /></button>
+                    </div>
+                  </div>
+                  <div style={{ width: '100%', height: 340 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={stationChartData}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="code" />
+                        <YAxis domain={[0, 100]} />
+                        <Tooltip />
+                        <Bar
+                          dataKey="score"
+                          name="Moyenne Générale (%)"
+                          fill="#16a34a"
+                          radius={[6, 6, 0, 0]}
+                          onClick={(data) => {
+                            const found = stations.find((s) => s.code === data.code);
+                            if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
+                          }}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
 
               <div className="panel">
                 <div className="panel-header"><h3>Moyenne générale par station (Cliquez sur une barre)</h3></div>
@@ -1163,7 +1258,7 @@ export function App() {
                           <th>Disponibilité</th>
                           <th>Qté Physique</th>
                           <th>Qté Comptable</th>
-                          <th>Écart / Statut</th>
+                          <th>Comparaison (Coulage / Excédent)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1285,7 +1380,6 @@ export function App() {
                             </div>
                           </div>
 
-                          {/* النقطة 10: Date de passage ENACT */}
                           {item.id === 'g10' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '1.75rem', flexWrap: 'wrap' }}>
                               <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#002b5b' }}>Date de passage :</label>
@@ -1298,7 +1392,6 @@ export function App() {
                             </div>
                           )}
 
-                          {/* النقطة 11: PV N° ... Du ... */}
                           {item.id === 'g11' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '1.75rem', flexWrap: 'wrap' }}>
                               <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#002b5b' }}>PV N° :</label>
