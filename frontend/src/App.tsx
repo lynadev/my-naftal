@@ -54,6 +54,16 @@ type RoleType = 'ADMINISTRATIF' | 'CHEF_SECTEUR' | 'CHEF_COMMERCIAL' | 'CHEF_STA
 type EvalStatus = 'CONFORME' | 'NON_CONFORME' | 'NA';
 type SectionType = 'checklist' | 'products' | 'rh';
 
+const normalizeRole = (r?: any, fallback: RoleType = 'ADMINISTRATIF'): RoleType => {
+  const raw = typeof r === 'string' ? r : r?.name || '';
+  const upper = raw.toUpperCase();
+  if (upper === 'ADMINISTRATEUR' || upper === 'ADMINISTRATIF' || upper === 'ADMIN') return 'ADMINISTRATIF';
+  if (upper === 'CHEF_SECTEUR') return 'CHEF_SECTEUR';
+  if (upper === 'CHEF_COMMERCIAL') return 'CHEF_COMMERCIAL';
+  if (upper === 'AGENT_STATION' || upper === 'CHEF_STATION') return 'CHEF_STATION';
+  return fallback;
+};
+
 interface InspectionItem {
   id: string;
   label: string;
@@ -474,7 +484,13 @@ export function App() {
     stationCode?: string;
   } | null>(() => {
     const s = localStorage.getItem('naftal_user');
-    return s ? JSON.parse(s) : null;
+    if (!s) return null;
+    try {
+      const parsed = JSON.parse(s);
+      return { ...parsed, role: normalizeRole(parsed.role) };
+    } catch {
+      return null;
+    }
   });
 
   const [loginEmail, setLoginEmail] = useState('');
@@ -567,11 +583,15 @@ export function App() {
     setLoginError('');
     try {
       const res = await axios.post(`${API_URL}/auth/login`, { identifier: loginEmail, password: loginPass });
-      const u = res.data.user;
+      const rawUser = res.data.user;
+      const fixedRole = normalizeRole(rawUser?.role, loginRole);
+      const fixedUser = { ...rawUser, role: fixedRole };
+
       setToken(res.data.token);
-      setCurrentUser({ ...u, role: (u.role as RoleType) || loginRole });
+      setCurrentUser(fixedUser);
       localStorage.setItem('naftal_token', res.data.token);
-      localStorage.setItem('naftal_user', JSON.stringify(u));
+      localStorage.setItem('naftal_user', JSON.stringify(fixedUser));
+      setActiveTab(fixedRole === 'CHEF_COMMERCIAL' ? 'inspections' : fixedRole === 'CHEF_STATION' ? 'signalements' : 'dashboard');
     } catch {
       const demoUser = {
         id: Date.now(),
@@ -780,7 +800,7 @@ export function App() {
     );
   }
 
-  const role = currentUser.role;
+  const role = normalizeRole(currentUser.role);
   const menuItems: Array<{ id: TabId; label: string; icon: any; roles: RoleType[]; badge?: number }> = [
     { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
     { id: 'map', label: '2. Carte des Stations', icon: MapPin, roles: ['ADMINISTRATIF', 'CHEF_SECTEUR'] },
@@ -842,7 +862,7 @@ export function App() {
             <div className="user-avatar">{currentUser.firstName[0]}</div>
             <div className="user-meta">
               <strong>{currentUser.firstName} {currentUser.lastName}</strong>
-              <span>{currentUser.role}</span>
+              <span>{role}</span>
             </div>
           </div>
           <button className="btn-sidebar-logout" onClick={handleLogout}><LogOut size={16} /> Déconnexion</button>
