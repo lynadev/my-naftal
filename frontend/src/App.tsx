@@ -115,8 +115,13 @@ interface InspectionReport {
   globalScore: number;
   sectionScores: Record<string, number>;
   answers: Record<string, EvalStatus>;
-  prodQty: Record<string, { phys: string; compt: string }>;
+  prodQty: Record<string, { phys: string; compt: string; disp?: 'DISPONIBLE' | 'NON_DISPONIBLE' }>;
   rhData: Record<string, { org: string; reel: string }>;
+  extraFields?: {
+    enactDate?: string;
+    gplcPvNum?: string;
+    gplcPvDate?: string;
+  };
   comments: Record<string, string>;
 }
 
@@ -190,8 +195,8 @@ const OFFICIAL_CHECKLIST: InspectionSection[] = [
       { id: 'g7', label: 'Autorisation d’Exploitation de la Station' },
       { id: 'g8', label: 'Registre de commerce secondaire' },
       { id: 'g9', label: 'Note de service conditions de dépotage' },
-      { id: 'g10', label: 'Visite de l’ENACT (date de passage)' },
-      { id: 'g11', label: 'Dernière réépreuve de la citerne GPLc (PV N°)' },
+      { id: 'g10', label: 'Visite de l’ENACT (Date de passage)' },
+      { id: 'g11', label: 'Dernière réépreuve de la citerne GPLc (PV N° / Date)' },
       { id: 'g12_1', label: 'Doléances', category: '12.1 Registres de fonctionnements' },
       { id: 'g12_2', label: 'Cahier d’inspection', category: '12.1 Registres de fonctionnements' },
       { id: 'g12_3', label: 'Suivi des réceptions carburantes', category: '12.1 Registres de fonctionnements' },
@@ -539,9 +544,14 @@ export function App() {
   const [inspStationCode, setInspStationCode] = useState('GDR 1501');
   const [activeSecIdx, setActiveSecIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, EvalStatus>>({});
-  const [prodQty, setProdQty] = useState<Record<string, { phys: string; compt: string }>>({});
+  const [prodQty, setProdQty] = useState<Record<string, { phys: string; compt: string; disp?: 'DISPONIBLE' | 'NON_DISPONIBLE' }>>({});
   const [rhData, setRhData] = useState<Record<string, { org: string; reel: string }>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
+
+  // حقول النقطة 10 و 11 في Volet Gestion et Documents
+  const [enactDate, setEnactDate] = useState('');
+  const [gplcPvNum, setGplcPvNum] = useState('');
+  const [gplcPvDate, setGplcPvDate] = useState('');
 
   // Stations form
   const [stationSearch, setStationSearch] = useState('');
@@ -620,6 +630,11 @@ export function App() {
   const currentSection = OFFICIAL_CHECKLIST[activeSecIdx];
 
   const getSectionScore = (sec: InspectionSection) => {
+    if (sec.type === 'products') {
+      const items = sec.items;
+      const ok = items.filter((i) => prodQty[i.id]?.disp === 'DISPONIBLE').length;
+      return items.length ? Math.round((ok / items.length) * 100) : 0;
+    }
     if (sec.type === 'rh') {
       const filled = sec.items.filter((i) => rhData[i.id]?.reel !== undefined && rhData[i.id]?.reel !== '').length;
       return sec.items.length ? Math.round((filled / sec.items.length) * 100) : 0;
@@ -633,7 +648,7 @@ export function App() {
   const globalScore = useMemo(() => {
     const scores = OFFICIAL_CHECKLIST.filter((s) => s.type !== 'rh').map((s) => getSectionScore(s));
     return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
-  }, [answers, rhData]);
+  }, [answers, prodQty, rhData]);
 
   const finalizeInspection = (status: 'BROUILLON' | 'FINALISEE') => {
     const st = stations.find((s) => s.code === inspStationCode) || stations[0];
@@ -653,6 +668,7 @@ export function App() {
       answers: { ...answers },
       prodQty: { ...prodQty },
       rhData: { ...rhData },
+      extraFields: { enactDate, gplcPvNum, gplcPvDate },
       comments: { ...comments },
     };
 
@@ -755,25 +771,55 @@ export function App() {
     setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
   };
 
+  // صفحة تسجيل الدخول المطوّرة بخلفية محطة وقود وبطاقة مدوّرة أنيقة
   if (!token || !currentUser) {
     return (
-      <div className="login-centered-page">
+      <div
+        className="login-centered-page"
+        style={{
+          backgroundImage: `linear-gradient(135deg, rgba(0, 31, 63, 0.84), rgba(0, 43, 91, 0.72)), url('https://images.unsplash.com/photo-1545459720-aac8509eb02c?auto=format&fit=crop&w=1920&q=80')`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '1.5rem',
+        }}
+      >
         <div className="login-lang-top">
           <button type="button" className="lang-switch-btn" onClick={() => setLang(lang === 'fr' ? 'ar' : 'fr')}>
             <Languages size={17} /> {lang === 'fr' ? 'العربية' : 'Français'}
           </button>
         </div>
-        <div className="login-card-clean">
+        <div
+          className="login-card-clean"
+          style={{
+            borderRadius: '24px',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.40)',
+            border: '1px solid rgba(255, 230, 0, 0.35)',
+            backdropFilter: 'blur(8px)',
+            background: 'rgba(255, 255, 255, 0.96)',
+            maxWidth: '430px',
+            width: '100%',
+            padding: '2.25rem',
+          }}
+        >
           <div className="login-logo-center">
-            <NaftalOfficialLogo width={140} height={66} />
-            <h1>MY NAFTAL</h1>
-            <p>Smart Station Management System</p>
+            <NaftalOfficialLogo width={145} height={68} />
+            <h1 style={{ marginTop: '0.75rem', letterSpacing: '1px' }}>MY NAFTAL</h1>
+            <p style={{ color: '#475569', fontWeight: 500 }}>Smart Station Management System</p>
           </div>
           {loginError && <div className="error-alert">{loginError}</div>}
           <form onSubmit={handleLogin}>
             <div className="form-group">
               <label>Rôle d’accès (4 accès)</label>
-              <select value={loginRole} onChange={(e) => setLoginRole(e.target.value as RoleType)}>
+              <select
+                value={loginRole}
+                onChange={(e) => setLoginRole(e.target.value as RoleType)}
+                style={{ borderRadius: '12px' }}
+              >
                 <option value="ADMINISTRATIF">Administratif</option>
                 <option value="CHEF_SECTEUR">Chef Secteur</option>
                 <option value="CHEF_COMMERCIAL">Chef Commercial</option>
@@ -782,18 +828,38 @@ export function App() {
             </div>
             <div className="form-group">
               <label>Email professionnel</label>
-              <input type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="admin@naftal.dz" required />
+              <input
+                type="email"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="admin@naftal.dz"
+                style={{ borderRadius: '12px' }}
+                required
+              />
             </div>
             <div className="form-group">
               <label>Mot de passe</label>
               <div className="password-wrapper">
-                <input type={showPass ? 'text' : 'password'} value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="••••••••" required />
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  placeholder="••••••••"
+                  style={{ borderRadius: '12px' }}
+                  required
+                />
                 <button type="button" className="toggle-password-btn" onClick={() => setShowPass(!showPass)}>
                   {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
             </div>
-            <button type="submit" className="btn-primary" style={{ width: '100%' }}>Se connecter</button>
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ width: '100%', borderRadius: '12px', padding: '0.85rem', fontSize: '1rem', fontWeight: 700 }}
+            >
+              Se connecter
+            </button>
           </form>
         </div>
       </div>
@@ -1091,10 +1157,18 @@ export function App() {
                   <div className="table-responsive">
                     <table>
                       <thead>
-                        <tr><th>Catégorie</th><th>Produit</th><th>Qté Physique</th><th>Qté Comptable</th><th>Écart / Statut</th></tr>
+                        <tr>
+                          <th>Catégorie</th>
+                          <th>Produit</th>
+                          <th>Disponibilité</th>
+                          <th>Qté Physique</th>
+                          <th>Qté Comptable</th>
+                          <th>Écart / Statut</th>
+                        </tr>
                       </thead>
                       <tbody>
                         {currentSection.items.map((item) => {
+                          const disp = prodQty[item.id]?.disp;
                           const pStr = prodQty[item.id]?.phys ?? '';
                           const cStr = prodQty[item.id]?.compt ?? '';
                           const has = pStr !== '' || cStr !== '';
@@ -1103,8 +1177,62 @@ export function App() {
                             <tr key={item.id}>
                               <td><small className="oc-cat">{item.category}</small></td>
                               <td><strong>{item.label}</strong></td>
-                              <td><input type="number" step="any" className="oc-num-input" value={pStr} onChange={(e) => setProdQty((p) => ({ ...p, [item.id]: { phys: e.target.value, compt: p[item.id]?.compt ?? '' } }))} /></td>
-                              <td><input type="number" step="any" className="oc-num-input" value={cStr} onChange={(e) => setProdQty((p) => ({ ...p, [item.id]: { phys: p[item.id]?.phys ?? '', compt: e.target.value } }))} /></td>
+                              <td>
+                                <div className="oc-toggle-group" style={{ flexWrap: 'nowrap' }}>
+                                  <button
+                                    type="button"
+                                    className={`oc-btn ${disp === 'DISPONIBLE' ? 'ok' : ''}`}
+                                    onClick={() =>
+                                      setProdQty((p) => ({
+                                        ...p,
+                                        [item.id]: { phys: p[item.id]?.phys ?? '', compt: p[item.id]?.compt ?? '', disp: 'DISPONIBLE' },
+                                      }))
+                                    }
+                                  >
+                                    <Check size={13} /> Disponible
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={`oc-btn ${disp === 'NON_DISPONIBLE' ? 'no' : ''}`}
+                                    onClick={() =>
+                                      setProdQty((p) => ({
+                                        ...p,
+                                        [item.id]: { phys: p[item.id]?.phys ?? '', compt: p[item.id]?.compt ?? '', disp: 'NON_DISPONIBLE' },
+                                      }))
+                                    }
+                                  >
+                                    <X size={13} /> Non disp.
+                                  </button>
+                                </div>
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  className="oc-num-input"
+                                  value={pStr}
+                                  onChange={(e) =>
+                                    setProdQty((p) => ({
+                                      ...p,
+                                      [item.id]: { phys: e.target.value, compt: p[item.id]?.compt ?? '', disp: p[item.id]?.disp },
+                                    }))
+                                  }
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  className="oc-num-input"
+                                  value={cStr}
+                                  onChange={(e) =>
+                                    setProdQty((p) => ({
+                                      ...p,
+                                      [item.id]: { phys: p[item.id]?.phys ?? '', compt: e.target.value, disp: p[item.id]?.disp },
+                                    }))
+                                  }
+                                />
+                              </td>
                               <td>
                                 {has ? (
                                   <span className={`badge ${ecart < 0 ? 'danger' : ecart > 0 ? 'warn' : 'ok'}`}>
@@ -1144,16 +1272,52 @@ export function App() {
                     {currentSection.items.map((item, i) => {
                       const val = answers[item.id];
                       return (
-                        <div className="oc-item-row" key={item.id}>
-                          <div className="oc-item-text">
-                            <span className="oc-idx">{i + 1}.</span>
-                            <div>{item.category && <small className="oc-cat">{item.category}</small>}{item.label}</div>
+                        <div className="oc-item-row" key={item.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.6rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <div className="oc-item-text">
+                              <span className="oc-idx">{i + 1}.</span>
+                              <div>{item.category && <small className="oc-cat">{item.category}</small>}{item.label}</div>
+                            </div>
+                            <div className="oc-toggle-group">
+                              <button className={`oc-btn ${val === 'CONFORME' ? 'ok' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'CONFORME' }))}><Check size={14} /> Conforme</button>
+                              <button className={`oc-btn ${val === 'NON_CONFORME' ? 'no' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NON_CONFORME' }))}><X size={14} /> Non conforme</button>
+                              <button className={`oc-btn ${val === 'NA' ? 'active' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NA' }))}>N/A</button>
+                            </div>
                           </div>
-                          <div className="oc-toggle-group">
-                            <button className={`oc-btn ${val === 'CONFORME' ? 'ok' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'CONFORME' }))}><Check size={14} /> Conforme</button>
-                            <button className={`oc-btn ${val === 'NON_CONFORME' ? 'no' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NON_CONFORME' }))}><X size={14} /> Non conforme</button>
-                            <button className={`oc-btn ${val === 'NA' ? 'active' : ''}`} onClick={() => setAnswers((p) => ({ ...p, [item.id]: 'NA' }))}>N/A</button>
-                          </div>
+
+                          {/* النقطة 10: Date de passage ENACT */}
+                          {item.id === 'g10' && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '1.75rem', flexWrap: 'wrap' }}>
+                              <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#002b5b' }}>Date de passage :</label>
+                              <input
+                                type="date"
+                                value={enactDate}
+                                onChange={(e) => setEnactDate(e.target.value)}
+                                style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                              />
+                            </div>
+                          )}
+
+                          {/* النقطة 11: PV N° ... Du ... */}
+                          {item.id === 'g11' && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingLeft: '1.75rem', flexWrap: 'wrap' }}>
+                              <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#002b5b' }}>PV N° :</label>
+                              <input
+                                type="text"
+                                placeholder="ex: 123/2026"
+                                value={gplcPvNum}
+                                onChange={(e) => setGplcPvNum(e.target.value)}
+                                style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', width: '160px' }}
+                              />
+                              <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#002b5b' }}>Du :</label>
+                              <input
+                                type="date"
+                                value={gplcPvDate}
+                                onChange={(e) => setGplcPvDate(e.target.value)}
+                                style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                              />
+                            </div>
+                          )}
                         </div>
                       );
                     })}
