@@ -31,6 +31,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
+  TrendingUp,
+  Activity,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -48,6 +50,10 @@ import 'leaflet/dist/leaflet.css';
 import './App.css';
 
 const API_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : 'http://localhost:5000/api';
+
+// Nouvelle image de fond corporate (moderne et professionnelle)
+const HERO_BG_URL =
+  'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1920&q=80';
 
 type Lang = 'fr' | 'ar';
 type RoleType = 'ADMINISTRATIF' | 'CHEF_SECTEUR' | 'CHEF_COMMERCIAL' | 'CHEF_STATION';
@@ -509,7 +515,6 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [selectedStationDetail, setSelectedStationDetail] = useState<Station | null>(null);
 
-  // إظهار الرسم البياني لمقارنة المحطات بالأشهر والسنوات عند الضغط على Moyenne Générale
   const [showAvgModal, setShowAvgModal] = useState(false);
   const [filterYear, setFilterYear] = useState<string>('ALL');
   const [filterMonth, setFilterMonth] = useState<string>('ALL');
@@ -547,7 +552,6 @@ export function App() {
         ];
   });
 
-  // Inspection active
   const [inspStationCode, setInspStationCode] = useState('GDR 1501');
   const [activeSecIdx, setActiveSecIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, EvalStatus>>({});
@@ -555,24 +559,20 @@ export function App() {
   const [rhData, setRhData] = useState<Record<string, { org: string; reel: string }>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
 
-  // حقول النقطة 10 و 11 في Volet Gestion et Documents
   const [enactDate, setEnactDate] = useState('');
   const [gplcPvNum, setGplcPvNum] = useState('');
   const [gplcPvDate, setGplcPvDate] = useState('');
 
-  // Stations form
   const [stationSearch, setStationSearch] = useState('');
   const [newStationCode, setNewStationCode] = useState('');
   const [newStationName, setNewStationName] = useState('');
   const [newStationSector, setNewStationSector] = useState('Tizi-Ouzou');
 
-  // Signalements form
   const [sigType, setSigType] = useState('TECHNIQUE');
   const [sigLoc, setSigLoc] = useState('');
   const [sigDesc, setSigDesc] = useState('');
   const [sigPriority, setSigPriority] = useState<'BASSE' | 'MOYENNE' | 'HAUTE' | 'URGENTE'>('MOYENNE');
 
-  // Interventions form
   const [intStationCode, setIntStationCode] = useState('GDR 1501');
   const [intEquipment, setIntEquipment] = useState('');
   const [intDesc, setIntDesc] = useState('');
@@ -757,7 +757,7 @@ export function App() {
         },
         ...prev,
       ]);
-      alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s) et sauvegardé(s) dans l'historique.`);
+      alert(`✅ Inspection finalisée (${globalScore}%). ${detected.length} écart(s) enregistré(s).`);
     } else {
       alert('💾 Brouillon enregistré.');
     }
@@ -803,13 +803,12 @@ export function App() {
     setUsersList((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
   };
 
-  // صفحة تسجيل الدخول المطوّرة بخلفية محطة وقود وبطاقة مدوّرة أنيقة
   if (!token || !currentUser) {
     return (
       <div
         className="login-centered-page"
         style={{
-          backgroundImage: `linear-gradient(135deg, rgba(0, 31, 63, 0.84), rgba(0, 43, 91, 0.72)), url('https://images.unsplash.com/photo-1545459720-aac8509eb02c?auto=format&fit=crop&w=1920&q=80')`,
+          backgroundImage: `linear-gradient(135deg, rgba(0, 26, 56, 0.88), rgba(0, 43, 91, 0.78)), url('${HERO_BG_URL}')`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',
@@ -829,9 +828,9 @@ export function App() {
           className="login-card-clean"
           style={{
             borderRadius: '24px',
-            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.40)',
-            border: '1px solid rgba(255, 230, 0, 0.35)',
-            backdropFilter: 'blur(8px)',
+            boxShadow: '0 24px 60px rgba(0, 0, 0, 0.42)',
+            border: '1px solid rgba(255, 230, 0, 0.4)',
+            backdropFilter: 'blur(10px)',
             background: 'rgba(255, 255, 255, 0.96)',
             maxWidth: '430px',
             width: '100%',
@@ -991,73 +990,131 @@ export function App() {
           style={
             activeTab === 'dashboard'
               ? {
-                  backgroundImage: `linear-gradient(rgba(241, 245, 249, 0.88), rgba(241, 245, 249, 0.92)), url('https://images.unsplash.com/photo-1545459720-aac8509eb02c?auto=format&fit=crop&w=1920&q=80')`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  backgroundAttachment: 'fixed',
+                  background: '#f1f5f9',
                   minHeight: 'calc(100vh - 70px)',
                 }
               : undefined
           }
         >
           {coulageCount > 0 && (
-            <div className="error-alert no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="error-alert no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderRadius: '12px' }}>
               <span><strong>🚨 ALERTE COULAGE :</strong> {coulageCount} coulage(s) détecté(s) sur le réseau.</span>
               <button className="btn-urgent" style={{ padding: '0.35rem 0.75rem' }} onClick={() => setActiveTab('anomalies')}>Voir</button>
             </div>
           )}
 
+          {/* ==================== DASHBOARD PROFESSIONNEL NAFTAL ==================== */}
           {activeTab === 'dashboard' && (role === 'ADMINISTRATIF' || role === 'CHEF_SECTEUR') && (
             <>
-              <div className="kpi-grid">
-                <div className="kpi-card" onClick={() => setActiveTab('stations')}>
+              {/* Hero Banner avec nouvelle photo corporate */}
+              <div
+                style={{
+                  backgroundImage: `linear-gradient(120deg, rgba(0, 32, 70, 0.92), rgba(0, 56, 118, 0.78)), url('${HERO_BG_URL}')`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                  borderRadius: '18px',
+                  padding: '2rem',
+                  color: '#ffffff',
+                  marginBottom: '1.5rem',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                  boxShadow: '0 12px 30px rgba(0, 43, 91, 0.18)',
+                  borderBottom: '4px solid #FFE600',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'rgba(255,230,0,0.18)', color: '#FFE600', padding: '0.25rem 0.7rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, marginBottom: '0.6rem' }}>
+                    <Activity size={14} /> SUPERVISION RÉSEAU • TIZI-OUZOU
+                  </div>
+                  <h2 style={{ fontSize: '1.75rem', fontWeight: 800, margin: 0 }}>
+                    Tableau de Bord — Direction Commerciale
+                  </h2>
+                  <p style={{ margin: '0.4rem 0 0', opacity: 0.9, fontSize: '0.95rem' }}>
+                    Suivi en temps réel des <strong>{stations.length} stations-service</strong>, inspections et alertes coulage.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn-gold"
+                    onClick={() => setActiveTab('inspections')}
+                    style={{ borderRadius: '10px', padding: '0.7rem 1.2rem', fontWeight: 700 }}
+                  >
+                    <PlusCircle size={16} /> Nouvelle Inspection
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('map')}
+                    style={{
+                      background: 'rgba(255,255,255,0.15)',
+                      color: '#fff',
+                      border: '1px solid rgba(255,255,255,0.35)',
+                      borderRadius: '10px',
+                      padding: '0.7rem 1.1rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <MapPin size={16} /> Carte GPS
+                  </button>
+                </div>
+              </div>
+
+              {/* Cartes KPI Modernisées */}
+              <div className="kpi-grid" style={{ marginBottom: '1.5rem' }}>
+                <div className="kpi-card" onClick={() => setActiveTab('stations')} style={{ borderTop: '3px solid #002b5b' }}>
                   <div className="kpi-info"><span>Total Stations</span><h3>{stations.length}</h3></div>
                   <div className="kpi-icon-box blue"><Fuel size={22} /></div>
                 </div>
                 <div
                   className="kpi-card"
-                  style={{ cursor: 'pointer', border: '2px solid #16a34a' }}
+                  style={{ cursor: 'pointer', borderTop: '3px solid #16a34a', boxShadow: showAvgModal ? '0 0 0 2px #16a34a' : undefined }}
                   onClick={() => setShowAvgModal((prev) => !prev)}
-                  title="Cliquez pour afficher les moyennes générales par station (comparaison mensuelle/annuelle)"
+                  title="Cliquez pour afficher les moyennes générales par station"
                 >
                   <div className="kpi-info">
-                    <span>Moyenne Générale (Cliquez)</span>
-                    <h3>{avgGlobal}%</h3>
+                    <span>Moyenne Générale <small style={{ color: '#16a34a', fontWeight: 700 }}>• Cliquer</small></span>
+                    <h3 style={{ color: '#15803d' }}>{avgGlobal}%</h3>
                   </div>
-                  <div className="kpi-icon-box green"><CheckCircle2 size={22} /></div>
+                  <div className="kpi-icon-box green"><TrendingUp size={22} /></div>
                 </div>
-                <div className="kpi-card" onClick={() => setActiveTab('archives')}>
+                <div className="kpi-card" onClick={() => setActiveTab('archives')} style={{ borderTop: '3px solid #eab308' }}>
                   <div className="kpi-info"><span>Inspections</span><h3>{reports.length}</h3></div>
                   <div className="kpi-icon-box gold"><ClipboardCheck size={22} /></div>
                 </div>
-                <div className="kpi-card" onClick={() => setActiveTab('anomalies')}>
+                <div className="kpi-card" onClick={() => setActiveTab('anomalies')} style={{ borderTop: '3px solid #dc2626' }}>
                   <div className="kpi-info"><span>Stations Anomalies</span><h3>{stationsWithAnomalies}</h3></div>
                   <div className="kpi-icon-box red"><AlertTriangle size={22} /></div>
                 </div>
-                <div className="kpi-card" onClick={() => setActiveTab('anomalies')}>
+                <div className="kpi-card" onClick={() => setActiveTab('anomalies')} style={{ borderTop: '3px solid #b91c1c' }}>
                   <div className="kpi-info"><span>Coulages Détectés</span><h3 style={{ color: '#dc2626' }}>{coulageCount}</h3></div>
                   <div className="kpi-icon-box red"><ShieldAlert size={22} /></div>
                 </div>
-                <div className="kpi-card" onClick={() => setActiveTab('signalements')}>
-                  <div className="kpi-info"><span>Signalements en cours</span><h3>{openSignalements}</h3></div>
+                <div className="kpi-card" onClick={() => setActiveTab('signalements')} style={{ borderTop: '3px solid #f59e0b' }}>
+                  <div className="kpi-info"><span>Signalements actifs</span><h3>{openSignalements}</h3></div>
                   <div className="kpi-icon-box gold"><AlertTriangle size={22} /></div>
                 </div>
-                <div className="kpi-card" onClick={() => setActiveTab('interventions')}>
-                  <div className="kpi-info"><span>Interventions réalisées</span><h3>{doneInterventions}</h3></div>
+                <div className="kpi-card" onClick={() => setActiveTab('interventions')} style={{ borderTop: '3px solid #0ea5e9' }}>
+                  <div className="kpi-info"><span>Interventions faites</span><h3>{doneInterventions}</h3></div>
                   <div className="kpi-icon-box green"><Wrench size={22} /></div>
                 </div>
               </div>
 
+              {/* Panneau Comparaison Moyenne Générale filtrable par Année / Mois */}
               {showAvgModal && (
-                <div className="panel" style={{ marginBottom: '1.25rem', border: '2px solid #002b5b' }}>
+                <div className="panel" style={{ marginBottom: '1.5rem', border: '2px solid #16a34a', borderRadius: '14px' }}>
                   <div className="panel-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
                     <h3>Comparaison des Moyennes Générales par Station (Historique permanent)</h3>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} style={{ padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
+                      <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                         <option value="ALL">Toutes les années</option>
                         {availableYears.map((y) => <option key={y} value={y}>{y}</option>)}
                       </select>
-                      <select value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} style={{ padding: '0.35rem 0.6rem', borderRadius: '6px' }}>
+                      <select value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                         <option value="ALL">Tous les mois</option>
                         <option value="01">Janvier</option><option value="02">Février</option><option value="03">Mars</option>
                         <option value="04">Avril</option><option value="05">Mai</option><option value="06">Juin</option>
@@ -1070,8 +1127,8 @@ export function App() {
                   <div style={{ width: '100%', height: 340 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stationChartData}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="code" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="code" tick={{ fontSize: 11 }} />
                         <YAxis domain={[0, 100]} />
                         <Tooltip />
                         <Bar
@@ -1090,26 +1147,65 @@ export function App() {
                 </div>
               )}
 
-              <div className="panel">
-                <div className="panel-header"><h3>Moyenne générale par station (Cliquez sur une barre)</h3></div>
-                <div style={{ width: '100%', height: 320 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={stationChartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="code" />
-                      <YAxis domain={[0, 100]} />
-                      <Tooltip />
-                      <Bar
-                        dataKey="score"
-                        fill="#002b5b"
-                        radius={[6, 6, 0, 0]}
-                        onClick={(data) => {
-                          const found = stations.find((s) => s.code === data.code);
-                          if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
-                        }}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+              {/* Grille 2 colonnes : Graphique Performance + Alertes récentes */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
+                <div className="panel" style={{ borderRadius: '14px', margin: 0 }}>
+                  <div className="panel-header">
+                    <h3>Performance par Station (Cliquez sur une barre)</h3>
+                    <span className="badge">{filteredReportsForChart.length} rapport(s)</span>
+                  </div>
+                  <div style={{ width: '100%', height: 320 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={stationChartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="code" tick={{ fontSize: 11 }} />
+                        <YAxis domain={[0, 100]} />
+                        <Tooltip />
+                        <Bar
+                          dataKey="score"
+                          name="Score (%)"
+                          fill="#002b5b"
+                          radius={[6, 6, 0, 0]}
+                          onClick={(data) => {
+                            const found = stations.find((s) => s.code === data.code);
+                            if (found) { setSelectedStationDetail(found); setActiveTab('stations'); }
+                          }}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="panel" style={{ borderRadius: '14px', margin: 0 }}>
+                  <div className="panel-header">
+                    <h3>Dernières Anomalies & Alertes</h3>
+                    <button className="btn-outline" style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem' }} onClick={() => setActiveTab('anomalies')}>
+                      Tout voir
+                    </button>
+                  </div>
+                  <div className="table-responsive">
+                    <table>
+                      <thead>
+                        <tr><th>Station</th><th>Type</th><th>Écart</th></tr>
+                      </thead>
+                      <tbody>
+                        {anomalies.slice(0, 6).map((a) => (
+                          <tr key={a.id}>
+                            <td><strong>{a.stationCode}</strong><div style={{ fontSize: '0.78rem', color: '#64748b' }}>{a.product || a.date}</div></td>
+                            <td><span className={`badge ${a.type === 'COULAGE' ? 'danger' : 'warn'}`}>{a.type}</span></td>
+                            <td><strong>{a.ecart ?? '-'}</strong></td>
+                          </tr>
+                        ))}
+                        {anomalies.length === 0 && (
+                          <tr>
+                            <td colSpan={3} style={{ textAlign: 'center', color: '#64748b', padding: '2rem 0' }}>
+                              ✅ Aucune anomalie critique détectée sur le réseau.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </>
